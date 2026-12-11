@@ -1,10 +1,19 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { browser } from 'wxt/browser';
-  import { readPageText, type PageText, type SelectionInfo } from '../../lib/extract';
-  import type { OpenOptionsMessage } from '../../lib/messages';
+  import { onDestroy, onMount, tick } from 'svelte';
+  import { browser, type Browser } from 'wxt/browser';
+  import type { ErrorKind } from '../../lib/errors';
+  import { readPageText, type SelectionInfo } from '../../lib/extract';
+  import {
+    PORT_NAME,
+    type ChatMessage,
+    type OpenOptionsMessage,
+    type PortRequest,
+    type PortResponse,
+  } from '../../lib/messages';
+  import { buildFirstMessage, buildHistory } from '../../lib/prompt';
   import { clampRect, loadSettings, savePanelRect, type PanelRect, type Settings } from '../../lib/settings';
-  import { estimateTokens } from '../../lib/tokens';
+  import Message, { type ExchangeState } from './Message.svelte';
+  import Notice from './Notice.svelte';
 
   interface Props {
     requestId: string;
@@ -15,18 +24,177 @@
 
   let { selection, initialRect, onClose }: Props = $props();
 
-  // The panel is remounted for every request, so the initial value is all we need.
+  // The panel is remounted for every "Explain this", so initial values are all we need.
   // svelte-ignore state_referenced_locally
   let rect = $state<PanelRect>({ ...initialRect });
   let settings = $state<Settings | null>(null);
-  let page = $state<PageText | null>(null);
+  let modeLabel = $state('');
+  let notices = $state<{ id: number; text: string }[]>([]);
+  let fatal = $state<string | null>(null);
+  let exchanges = $state<ExchangeState[]>([]);
+  let lastError = $state<{ kind: ErrorKind; message: string } | null>(null);
+  let input = $state('');
+  let now = $state(Date.now());
+  let selectionExpanded = $state(false);
+
   let root: HTMLDivElement;
+  let messagesEl: HTMLDivElement;
+  let stickToBottom = true;
+  let firstMessage = '';
+  let noticeId = 0;
+
+  // svelte-ignore state_referenced_locally
+  const longSelection = selection.text.split('\n').length > 6 || selection.text.length > 500;
+  const busy = $derived(exchanges.some((e) => e.state === 'waiting' || e.state === 'streaming'));
+  const canAsk = $derived(!busy && !fatal && (exchanges[0]?.answer.trim().length ?? 0) > 0);
+
+  const SETTINGS_ERRORS: ErrorKind[] = [
+    'unreachable',
+    'auth',
+    'not_found',
+    'model_not_found',
+    'context_too_long',
+    'permission',
+  ];
+
+  function addNotice(text: string) {
+    notices.push({ id: ++noticeId, text });
+  }
 
   function viewport(): [number, number] {
     return [document.documentElement.clientWidth, document.documentElement.clientHeight];
   }
 
+  // Requests. One port per request; disconnecting it stops generation in the background.
+
+  let port: Browser.runtime.Port | null = null;
+  let activeRequestId = '';
+  let pingTimer: ReturnType<typeof setInterval> | undefined;
+
+  function endRequest() {
+    clearInterval(pingTimer);
+    pingTimer = undefined;
+    const old = port;
+    port = null;
+    old?.disconnect();
+  }
+
+  function send(index: number) {
+    if (!settings) return;
+    endRequest();
+    const exchange = exchanges[index]!;
+    Object.assign(exchange, { answer: '', reasoning: '', state: 'waiting', startedAt: Date.now(), finishReason: null });
+    lastError = null;
+    now = Date.now();
+
+    const messages: ChatMessage[] = buildHistory(
+      settings.systemPrompt,
+      firstMessage,
+      $state.snapshot(exchanges),
+      index,
+    );
+
+    const requestId = crypto.randomUUID();
+    const p = browser.runtime.connect({ name: PORT_NAME });
+    port = p;
+    activeRequestId = requestId;
+
+    p.onMessage.addListener((message: PortResponse) => {
+      if (port !== p || message.requestId !== requestId) return;
+      if (message.type === 'delta') {
+        if (message.content) exchange.answer += message.content;
+        if (message.reasoning) exchange.reasoning += message.reasoning;
+        exchange.state = 'streaming';
+      } else if (message.type === 'done') {
+        exchange.state = 'done';
+        exchange.finishReason = message.finishReason;
+        endRequest();
+      } else if (message.type === 'error') {
+        if (message.kind === 'aborted') {
+          exchange.state = 'stopped';
+        } else {
+          exchange.state = 'error';
+          lastError = { kind: message.kind, message: message.message };
+        }
+        endRequest();
+      }
+    });
+
+    p.onDisconnect.addListener(() => {
+      if (port !== p) return;
+      port = null;
+      clearInterval(pingTimer);
+      if (exchange.state === 'waiting' || exchange.state === 'streaming') {
+        exchange.state = 'error';
+        lastError = { kind: 'server', message: 'The connection to the extension closed before the answer finished.' };
+      }
+    });
+
+    post({ type: 'start', requestId, messages });
+    // Keep Chrome's background service worker awake during long prompt processing.
+    pingTimer = setInterval(() => post({ type: 'ping' }), 20_000);
+  }
+
+  function post(message: PortRequest) {
+    try {
+      port?.postMessage(message);
+    } catch {
+      // The port closed. onDisconnect handles it.
+    }
+  }
+
+  function stop() {
+    const exchange = exchanges.find((e) => e.state === 'waiting' || e.state === 'streaming');
+    if (!exchange) return;
+    post({ type: 'stop', requestId: activeRequestId });
+    exchange.state = 'stopped';
+    endRequest();
+  }
+
+  function ask() {
+    const question = input.trim();
+    if (!question || !canAsk) return;
+    input = '';
+    exchanges.push({
+      question,
+      answer: '',
+      reasoning: '',
+      state: 'waiting',
+      startedAt: Date.now(),
+      finishReason: null,
+    });
+    stickToBottom = true;
+    send(exchanges.length - 1);
+  }
+
+  function retry() {
+    send(exchanges.length - 1);
+  }
+
+  function openSettings() {
+    const message: OpenOptionsMessage = { type: 'openOptions' };
+    void browser.runtime.sendMessage(message);
+  }
+
+  // Keyboard
+
+  function onPanelKeydown(e: KeyboardEvent) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      onClose();
+    }
+  }
+
+  function onInputKeydown(e: KeyboardEvent) {
+    // isComposing: Enter confirms an IME composition (Chinese, Japanese, Korean) and must not send.
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      ask();
+    }
+  }
+
   // Drag by the header and resize from the corner, using pointer capture.
+
   let gesture: { kind: 'move' | 'resize'; x: number; y: number; start: PanelRect } | null = null;
 
   function startGesture(kind: 'move' | 'resize', e: PointerEvent) {
@@ -55,25 +223,59 @@
     void savePanelRect($state.snapshot(rect));
   }
 
-  function openSettings() {
-    const message: OpenOptionsMessage = { type: 'openOptions' };
-    void browser.runtime.sendMessage(message);
+  // Scrolling: follow new text unless the user scrolled up.
+
+  function onScroll() {
+    stickToBottom = messagesEl.scrollTop + messagesEl.clientHeight >= messagesEl.scrollHeight - 30;
   }
 
-  function onKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      onClose();
-    }
+  $effect(() => {
+    for (const e of exchanges) void (e.answer.length + e.reasoning.length + e.state.length);
+    void lastError;
+    void tick().then(() => {
+      if (stickToBottom && messagesEl) messagesEl.scrollTop = messagesEl.scrollHeight;
+    });
+  });
+
+  // Elapsed-time counter while waiting for the first token.
+  $effect(() => {
+    if (!busy) return;
+    const timer = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(timer);
+  });
+
+  // Start
+
+  async function start() {
+    settings = await loadSettings();
+    const page = readPageText(settings.contextMode, selection);
+    modeLabel = page.mode === 'main' ? 'Main content' : 'Full page';
+    if (page.fallbackUsed) addNotice("Couldn't find your selection in the main content, so the full page was used.");
+
+    firstMessage = buildFirstMessage({
+      title: document.title,
+      url: location.href,
+      pageText: page.text,
+      selection: selection.text,
+      trimmed: false,
+    });
+    exchanges.push({
+      question: null,
+      answer: '',
+      reasoning: '',
+      state: 'waiting',
+      startedAt: Date.now(),
+      finishReason: null,
+    });
+    send(0);
   }
 
   onMount(() => {
     root.focus();
-    void (async () => {
-      settings = await loadSettings();
-      page = readPageText(settings.contextMode, selection);
-    })();
+    void start();
   });
+
+  onDestroy(endRequest);
 </script>
 
 <svelte:window onresize={() => (rect = clampRect(rect, ...viewport()))} />
@@ -84,7 +286,7 @@
   tabindex="-1"
   role="dialog"
   aria-label="Explain"
-  onkeydown={onKeydown}
+  onkeydown={onPanelKeydown}
   style:left="{rect.left}px"
   style:top="{rect.top}px"
   style:width="{rect.width}px"
@@ -100,20 +302,62 @@
   >
     <span class="title">Explain</span>
     <span class="meta">
-      {settings?.model || 'auto model'} · {page?.mode === 'main' ? 'Main content' : 'Full page'}
+      {#if settings}{settings.model || 'auto model'}{#if modeLabel} · {modeLabel}{/if}{/if}
     </span>
-    <button type="button" class="icon" title="Settings" onclick={openSettings}>Settings</button>
+    <button type="button" class="icon" title="Open settings" onclick={openSettings}>Settings</button>
     <button type="button" class="icon" title="Close (Esc)" aria-label="Close" onclick={onClose}>✕</button>
   </header>
 
-  <div class="messages">
-    <blockquote class="selection">{selection.text}</blockquote>
-    {#if page}
-      <p class="debug">
-        Page text: {page.text.length.toLocaleString()} characters, about
-        {estimateTokens(page.text).toLocaleString()} tokens.
-        {#if page.fallbackUsed}Main content fallback used.{/if}
-      </p>
+  {#if notices.length > 0 || fatal}
+    <div class="notices">
+      {#each notices as notice (notice.id)}
+        <Notice text={notice.text} onDismiss={() => (notices = notices.filter((n) => n.id !== notice.id))} />
+      {/each}
+      {#if fatal}
+        <Notice text={fatal} error actions={[{ label: 'Open settings', onclick: openSettings }]} />
+      {/if}
+    </div>
+  {/if}
+
+  <div class="messages" bind:this={messagesEl} onscroll={onScroll}>
+    <div>
+      <blockquote class="selection" class:collapsed={longSelection && !selectionExpanded}>{selection.text}</blockquote>
+      {#if longSelection}
+        <button type="button" class="link" onclick={() => (selectionExpanded = !selectionExpanded)}>
+          {selectionExpanded ? 'Show less' : 'Show more'}
+        </button>
+      {/if}
+    </div>
+
+    {#each exchanges as exchange, i (i)}
+      <Message {exchange} showReasoning={settings?.showReasoning ?? 'collapsed'} {now} />
+    {/each}
+
+    {#if lastError}
+      <Notice
+        text={lastError.message}
+        error
+        actions={[
+          { label: 'Retry', onclick: retry },
+          ...(SETTINGS_ERRORS.includes(lastError.kind) ? [{ label: 'Open settings', onclick: openSettings }] : []),
+        ]}
+      />
+    {/if}
+  </div>
+
+  <div class="composer">
+    <textarea
+      rows="1"
+      placeholder={canAsk ? 'Ask a follow-up question' : ''}
+      bind:value={input}
+      disabled={!canAsk}
+      onkeydown={onInputKeydown}
+      aria-label="Follow-up question"
+    ></textarea>
+    {#if busy}
+      <button type="button" class="stop" onclick={stop}>Stop</button>
+    {:else}
+      <button type="button" onclick={ask} disabled={!canAsk || !input.trim()}>Send</button>
     {/if}
   </div>
 

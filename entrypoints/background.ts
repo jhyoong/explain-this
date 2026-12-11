@@ -1,12 +1,19 @@
 import { browser, type Browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
+import { LlmError, permissionError } from '../lib/errors';
+import { resolveModel, streamChat } from '../lib/llm';
 import {
   MENU_ID,
   PANEL_SCRIPT,
+  PORT_NAME,
   isOpenOptionsMessage,
+  isPortRequest,
   type ExplainAck,
   type ExplainMessage,
+  type PortRequest,
+  type PortResponse,
 } from '../lib/messages';
+import { loadApiKey, loadSettings, originPattern } from '../lib/settings';
 
 const ACTION_TITLE = 'Explain This settings';
 
@@ -28,6 +35,8 @@ export default defineBackground(() => {
     if (sender.id !== browser.runtime.id) return;
     if (isOpenOptionsMessage(message)) void browser.runtime.openOptionsPage();
   });
+
+  browser.runtime.onConnect.addListener(handlePort);
 });
 
 async function registerMenu() {
@@ -82,6 +91,73 @@ async function flagRestrictedPage(tabId: number) {
     await browser.action.setTitle({ tabId, title: ACTION_TITLE });
   } catch {
     // The tab was closed.
+  }
+}
+
+// LLM requests. All of them run here: content scripts can't call the server
+// directly, and the background never takes a URL from the panel.
+
+type StartRequest = Extract<PortRequest, { type: 'start' }>;
+type Post = (message: PortResponse) => void;
+
+function handlePort(port: Browser.runtime.Port) {
+  if (port.name !== PORT_NAME || port.sender?.id !== browser.runtime.id) return;
+
+  let active: { requestId: string; controller: AbortController } | null = null;
+  let connected = true;
+  const post: Post = (message) => {
+    if (!connected) return;
+    try {
+      port.postMessage(message);
+    } catch {
+      connected = false;
+    }
+  };
+
+  port.onMessage.addListener((message: unknown) => {
+    if (!isPortRequest(message)) return;
+    if (message.type === 'start') {
+      // One active request per panel.
+      active?.controller.abort();
+      const controller = new AbortController();
+      active = { requestId: message.requestId, controller };
+      void runChat(message, controller.signal, post);
+    } else if (message.type === 'stop') {
+      if (active?.requestId === message.requestId) active.controller.abort();
+    }
+    // "ping" needs no reply. Receiving it keeps Chrome's service worker awake.
+  });
+
+  // Panel closed, tab navigated or tab closed: stop generating.
+  port.onDisconnect.addListener(() => {
+    connected = false;
+    active?.controller.abort();
+  });
+}
+
+async function runChat(message: StartRequest, signal: AbortSignal, post: Post) {
+  const { requestId } = message;
+  try {
+    const [settings, apiKey] = await Promise.all([loadSettings(), loadApiKey()]);
+    if (!(await browser.permissions.contains({ origins: [originPattern(settings.baseUrl)] }))) {
+      throw permissionError(new URL(settings.baseUrl).origin);
+    }
+    const endpoint = { baseUrl: settings.baseUrl, apiKey };
+    const model = await resolveModel(endpoint, settings.model, signal);
+    const { finishReason } = await streamChat({
+      endpoint,
+      model,
+      messages: message.messages,
+      maxTokens: settings.maxAnswerTokens,
+      temperature: settings.temperature,
+      signal,
+      onDelta: (delta) => post({ type: 'delta', requestId, ...delta }),
+    });
+    post({ type: 'done', requestId, finishReason });
+  } catch (err) {
+    const error =
+      err instanceof LlmError ? err : new LlmError('server', err instanceof Error ? err.message : String(err));
+    post({ type: 'error', requestId, kind: error.kind, message: error.message, status: error.status });
   }
 }
 
