@@ -14,6 +14,12 @@ export default defineConfig({
     // No port in the pattern means any port. Firefox has had bugs with ports in patterns.
     host_permissions: ['http://localhost/*', 'http://127.0.0.1/*'],
     optional_host_permissions: ['http://*/*', 'https://*/*'],
+    // Firefox's default MV3 policy adds upgrade-insecure-requests, which turns
+    // http:// requests to LAN servers into https:// and breaks them. This is
+    // Chrome's default policy, set explicitly so Firefox uses it too.
+    content_security_policy: {
+      extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
+    },
     action: { default_title: 'Explain This settings' },
     ...(browser === 'firefox'
       ? {
