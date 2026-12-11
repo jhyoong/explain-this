@@ -7,7 +7,7 @@ import {
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import { readSelection, type SelectionInfo } from '../../lib/extract';
 import { isExplainMessage, type ExplainAck } from '../../lib/messages';
-import { clampRect, defaultRect, loadPanelRect, type PanelRect } from '../../lib/settings';
+import { clampRect, defaultRect, loadPanelRect, viewportSize, type PanelRect } from '../../lib/settings';
 import Panel from './Panel.svelte';
 // Inlined, because a script injected at runtime has no page match for fetching its CSS file.
 import panelCss from './panel.css?inline';
@@ -61,16 +61,12 @@ export default defineContentScript({
       });
     }
 
-    function viewport() {
-      return [document.documentElement.clientWidth, document.documentElement.clientHeight] as const;
-    }
-
     async function open(requestId: string, selection: SelectionInfo) {
       const thisOpen = ++openCount;
       uiPromise ??= createUi();
       const [ui, savedRect] = await Promise.all([uiPromise, loadPanelRect()]);
       if (thisOpen !== openCount) return; // A newer "Explain this" arrived meanwhile.
-      const [width, height] = viewport();
+      const [width, height] = viewportSize(document, window);
       props = {
         requestId,
         selection,

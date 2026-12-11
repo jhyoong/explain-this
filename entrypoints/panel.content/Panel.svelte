@@ -13,7 +13,7 @@
   } from '../../lib/messages';
   import { isCloseKey, isSendKey } from '../../lib/keys';
   import { buildFirstMessage, buildHistory } from '../../lib/prompt';
-  import { clampRect, loadSettings, savePanelRect, type PanelRect, type Settings } from '../../lib/settings';
+  import { clampRect, loadSettings, savePanelRect, viewportSize, type PanelRect, type Settings } from '../../lib/settings';
   import { computeBudget, fitHistory, trimPage } from '../../lib/trim';
   import Message, { type ExchangeState } from './Message.svelte';
   import Notice from './Notice.svelte';
@@ -72,7 +72,7 @@
   }
 
   function viewport(): [number, number] {
-    return [document.documentElement.clientWidth, document.documentElement.clientHeight];
+    return viewportSize(document, window);
   }
 
   // Requests. One port per request; disconnecting it stops generation in the background.

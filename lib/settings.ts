@@ -139,6 +139,25 @@ export function clampRect(rect: PanelRect, viewportWidth: number, viewportHeight
   };
 }
 
+interface ViewportDocument {
+  compatMode: string;
+  documentElement: { clientWidth: number; clientHeight: number };
+}
+
+/**
+ * Viewport width and height. The root element's size leaves out scroll bars,
+ * but on a page with no doctype (quirks mode, compatMode "BackCompat") it is
+ * the content size, which can be far taller than the window. There the
+ * window's inner size is used, which includes scroll bars but is always defined.
+ */
+export function viewportSize(
+  doc: ViewportDocument,
+  win: { innerWidth: number; innerHeight: number },
+): [number, number] {
+  if (doc.compatMode === 'BackCompat') return [win.innerWidth, win.innerHeight];
+  return [doc.documentElement.clientWidth, doc.documentElement.clientHeight];
+}
+
 // Storage. Settings and the API key live under separate keys so code that
 // only needs settings (the panel) never reads the key.
 

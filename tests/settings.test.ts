@@ -9,6 +9,7 @@ import {
   normalizeBaseUrl,
   originPattern,
   validateSettings,
+  viewportSize,
   withDefaults,
 } from '../lib/settings';
 
@@ -157,5 +158,18 @@ describe('panel geometry', () => {
     const r = clampRect({ left: 10, top: 10, width: 50, height: 50 }, 1280, 800);
     expect(r.width).toBe(MIN_PANEL_WIDTH);
     expect(r.height).toBe(MIN_PANEL_HEIGHT);
+  });
+
+  it('uses the root element size, which leaves out scroll bars, on a page with a doctype', () => {
+    const doc = { compatMode: 'CSS1Compat', documentElement: { clientWidth: 1265, clientHeight: 785 } };
+    expect(viewportSize(doc, { innerWidth: 1280, innerHeight: 800 })).toEqual([1265, 785]);
+  });
+
+  it('uses the window size on a page with no doctype, where the root element is as tall as the content', () => {
+    // Measured in Chrome on a page with no doctype.
+    const doc = { compatMode: 'BackCompat', documentElement: { clientWidth: 1280, clientHeight: 3016 } };
+    const [width, height] = viewportSize(doc, { innerWidth: 1280, innerHeight: 800 });
+    expect([width, height]).toEqual([1280, 800]);
+    expect(defaultRect(width, height).top).toBe(800 - 560 - 16);
   });
 });
