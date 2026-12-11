@@ -58,3 +58,28 @@ export function incompleteError(): LlmError {
 export function abortedError(): LlmError {
   return new LlmError('aborted', 'Stopped.');
 }
+
+export interface EmptyAnswerError {
+  message: string;
+  /** Show "Open settings" next to "Retry", which is always shown. */
+  showSettings: boolean;
+}
+
+/**
+ * The error to show when an exchange ended (done or stopped) with no answer
+ * text, so the user can retry. Null while it runs, after a request error, or
+ * when there is answer text.
+ */
+export function emptyAnswerError(state: string, answer: string, finishReason: string | null): EmptyAnswerError | null {
+  if ((state !== 'done' && state !== 'stopped') || answer.trim()) return null;
+  if (state === 'stopped') return { message: 'Stopped before the model wrote an answer.', showSettings: false };
+  if (finishReason === 'length') {
+    return {
+      message:
+        'The model used the whole max answer length before writing an answer, often on thinking. ' +
+        'Raise "Max answer length" in settings, then retry.',
+      showSettings: true,
+    };
+  }
+  return { message: 'The model finished without writing an answer.', showSettings: false };
+}

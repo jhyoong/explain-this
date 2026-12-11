@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { httpError, incompleteError, permissionError, unreachableError } from '../lib/errors';
+import { emptyAnswerError, httpError, incompleteError, permissionError, unreachableError } from '../lib/errors';
 
 describe('httpError', () => {
   it('maps 401 to auth', () => {
@@ -77,5 +77,42 @@ describe('other errors', () => {
     const e = incompleteError();
     expect(e.kind).toBe('server');
     expect(e.message).toBe('The connection closed before the answer finished.');
+  });
+});
+
+describe('emptyAnswerError', () => {
+  it('returns null while the request is running or after a request error', () => {
+    expect(emptyAnswerError('waiting', '', null)).toBeNull();
+    expect(emptyAnswerError('streaming', '', null)).toBeNull();
+    expect(emptyAnswerError('error', '', null)).toBeNull();
+  });
+
+  it('returns null when the answer has text', () => {
+    expect(emptyAnswerError('done', 'An answer', 'stop')).toBeNull();
+    expect(emptyAnswerError('done', 'A cut answer', 'length')).toBeNull();
+    expect(emptyAnswerError('stopped', 'A partial answer', null)).toBeNull();
+  });
+
+  it('reports a stop before any answer text', () => {
+    expect(emptyAnswerError('stopped', '', null)).toEqual({
+      message: 'Stopped before the model wrote an answer.',
+      showSettings: false,
+    });
+  });
+
+  it('tells the user to raise the max answer length when it ran out before any answer text', () => {
+    expect(emptyAnswerError('done', '', 'length')).toEqual({
+      message:
+        'The model used the whole max answer length before writing an answer, often on thinking. ' +
+        'Raise "Max answer length" in settings, then retry.',
+      showSettings: true,
+    });
+  });
+
+  it('reports a finished request with only whitespace as the answer', () => {
+    expect(emptyAnswerError('done', ' \n', 'stop')).toEqual({
+      message: 'The model finished without writing an answer.',
+      showSettings: false,
+    });
   });
 });

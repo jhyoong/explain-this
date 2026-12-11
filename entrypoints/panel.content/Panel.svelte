@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
   import { browser, type Browser } from 'wxt/browser';
-  import type { ErrorKind } from '../../lib/errors';
+  import { emptyAnswerError, type ErrorKind } from '../../lib/errors';
   import { readPageText, type SelectionInfo } from '../../lib/extract';
   import {
     PORT_NAME,
@@ -52,6 +52,11 @@
   const longSelection = selection.text.split('\n').length > 6 || selection.text.length > 500;
   const busy = $derived(exchanges.some((e) => e.state === 'waiting' || e.state === 'streaming'));
   const canAsk = $derived(!busy && !fatal && (exchanges[0]?.answer.trim().length ?? 0) > 0);
+  /** Set when the last exchange ended with no answer text, so Retry is offered. */
+  const emptyAnswer = $derived.by(() => {
+    const last = exchanges[exchanges.length - 1];
+    return last ? emptyAnswerError(last.state, last.answer, last.finishReason) : null;
+  });
 
   const SETTINGS_ERRORS: ErrorKind[] = [
     'unreachable',
@@ -392,6 +397,16 @@
         actions={[
           { label: 'Retry', onclick: retry },
           ...(SETTINGS_ERRORS.includes(lastError.kind) ? [{ label: 'Open settings', onclick: openSettings }] : []),
+        ]}
+      />
+    {/if}
+    {#if emptyAnswer}
+      <Notice
+        text={emptyAnswer.message}
+        error
+        actions={[
+          { label: 'Retry', onclick: retry },
+          ...(emptyAnswer.showSettings ? [{ label: 'Open settings', onclick: openSettings }] : []),
         ]}
       />
     {/if}
