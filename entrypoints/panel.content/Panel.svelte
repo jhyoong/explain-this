@@ -12,6 +12,7 @@
   } from '../../lib/messages';
   import { buildFirstMessage, buildHistory } from '../../lib/prompt';
   import { clampRect, loadSettings, savePanelRect, type PanelRect, type Settings } from '../../lib/settings';
+  import { computeBudget, fitHistory, trimPage } from '../../lib/trim';
   import Message, { type ExchangeState } from './Message.svelte';
   import Notice from './Notice.svelte';
 
@@ -42,6 +43,7 @@
   let stickToBottom = true;
   let firstMessage = '';
   let noticeId = 0;
+  let droppedNoticeShown = false;
 
   // svelte-ignore state_referenced_locally
   const longSelection = selection.text.split('\n').length > 6 || selection.text.length > 500;
@@ -59,6 +61,11 @@
 
   function addNotice(text: string) {
     notices.push({ id: ++noticeId, text });
+  }
+
+  /** Round large token counts for display: 42,317 becomes "42,300". */
+  function about(tokens: number): string {
+    return (tokens >= 1000 ? Math.round(tokens / 100) * 100 : tokens).toLocaleString('en-US');
   }
 
   function viewport(): [number, number] {
@@ -87,12 +94,29 @@
     lastError = null;
     now = Date.now();
 
-    const messages: ChatMessage[] = buildHistory(
+    const history: ChatMessage[] = buildHistory(
       settings.systemPrompt,
       firstMessage,
       $state.snapshot(exchanges),
       index,
     );
+    const fit = fitHistory(history, settings.contextWindow, settings.maxAnswerTokens);
+    if (!fit.fits) {
+      exchange.state = 'error';
+      lastError = {
+        kind: 'context_too_long',
+        message:
+          index === 0
+            ? 'The context window setting is too small for this request.'
+            : 'This conversation no longer fits the context window. Highlight text and choose "Explain this" again to start over.',
+      };
+      return;
+    }
+    if (fit.dropped && !droppedNoticeShown) {
+      addNotice('Older follow-ups were dropped to fit the context window.');
+      droppedNoticeShown = true;
+    }
+    const messages = fit.messages;
 
     const requestId = crypto.randomUUID();
     const p = browser.runtime.connect({ name: PORT_NAME });
@@ -252,13 +276,30 @@
     modeLabel = page.mode === 'main' ? 'Main content' : 'Full page';
     if (page.fallbackUsed) addNotice("Couldn't find your selection in the main content, so the full page was used.");
 
-    firstMessage = buildFirstMessage({
-      title: document.title,
-      url: location.href,
-      pageText: page.text,
+    const title = document.title;
+    const url = location.href;
+    const budget = computeBudget({
+      contextWindow: settings.contextWindow,
+      maxAnswerTokens: settings.maxAnswerTokens,
+      systemPrompt: settings.systemPrompt,
       selection: selection.text,
-      trimmed: false,
+      extra: `${title}\n${url}`,
     });
+    if (budget.tooSmall) {
+      fatal = 'The context window setting is too small for this request.';
+      return;
+    }
+    if (budget.selectionCut) addNotice('Your selection is very long, so only the first part was sent.');
+
+    const trim = trimPage(page.text, budget.selection, selection.relativePos, budget.pageBudget);
+    if (trim.trimmed) {
+      addNotice(
+        `This page is about ${about(trim.originalTokens)} tokens. Your settings leave room for about ` +
+          `${about(budget.pageBudget)}, so only the part around your selection was sent.`,
+      );
+    }
+
+    firstMessage = buildFirstMessage({ title, url, pageText: trim.text, selection: budget.selection, trimmed: trim.trimmed });
     exchanges.push({
       question: null,
       answer: '',
