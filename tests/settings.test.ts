@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SETTINGS,
+  MIN_PANEL_HEIGHT,
+  MIN_PANEL_WIDTH,
+  clampRect,
+  defaultRect,
   isLocalUrl,
   normalizeBaseUrl,
   originPattern,
@@ -118,5 +122,40 @@ describe('withDefaults', () => {
 
   it('handles nothing stored', () => {
     expect(withDefaults(undefined)).toEqual(DEFAULT_SETTINGS);
+  });
+});
+
+describe('panel geometry', () => {
+  it('places the default panel at the bottom right with a margin', () => {
+    expect(defaultRect(1280, 800)).toEqual({ left: 1280 - 420 - 16, top: 800 - 560 - 16, width: 420, height: 560 });
+  });
+
+  it('keeps a rect that fits unchanged', () => {
+    const rect = { left: 100, top: 100, width: 420, height: 560 };
+    expect(clampRect(rect, 1280, 800)).toEqual(rect);
+  });
+
+  it('moves a rect that is off screen back into view', () => {
+    expect(clampRect({ left: 1200, top: -50, width: 420, height: 560 }, 1280, 800)).toEqual({
+      left: 860,
+      top: 0,
+      width: 420,
+      height: 560,
+    });
+  });
+
+  it('shrinks a rect larger than the viewport', () => {
+    expect(clampRect({ left: 0, top: 0, width: 2000, height: 2000 }, 1280, 800)).toEqual({
+      left: 0,
+      top: 0,
+      width: 1280,
+      height: 800,
+    });
+  });
+
+  it('enforces a minimum size', () => {
+    const r = clampRect({ left: 10, top: 10, width: 50, height: 50 }, 1280, 800);
+    expect(r.width).toBe(MIN_PANEL_WIDTH);
+    expect(r.height).toBe(MIN_PANEL_HEIGHT);
   });
 });

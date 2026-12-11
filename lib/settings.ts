@@ -104,6 +104,41 @@ export function withDefaults(stored: unknown): Settings {
   return result;
 }
 
+// Panel position and size. Saved separately and not shown as settings.
+
+export interface PanelRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export const MIN_PANEL_WIDTH = 300;
+export const MIN_PANEL_HEIGHT = 240;
+const PANEL_MARGIN = 16;
+
+export function defaultRect(viewportWidth: number, viewportHeight: number): PanelRect {
+  const width = 420;
+  const height = 560;
+  return clampRect(
+    { left: viewportWidth - width - PANEL_MARGIN, top: viewportHeight - height - PANEL_MARGIN, width, height },
+    viewportWidth,
+    viewportHeight,
+  );
+}
+
+/** Keep the panel inside the viewport, shrinking it if the viewport is smaller. */
+export function clampRect(rect: PanelRect, viewportWidth: number, viewportHeight: number): PanelRect {
+  const width = Math.min(Math.max(rect.width, MIN_PANEL_WIDTH), viewportWidth);
+  const height = Math.min(Math.max(rect.height, MIN_PANEL_HEIGHT), viewportHeight);
+  return {
+    left: Math.max(0, Math.min(rect.left, viewportWidth - width)),
+    top: Math.max(0, Math.min(rect.top, viewportHeight - height)),
+    width,
+    height,
+  };
+}
+
 // Storage. Settings and the API key live under separate keys so code that
 // only needs settings (the panel) never reads the key.
 
@@ -127,4 +162,20 @@ export async function loadApiKey(): Promise<string> {
 
 export async function saveApiKey(apiKey: string): Promise<void> {
   await browser.storage.local.set({ [API_KEY_KEY]: apiKey.trim() });
+}
+
+const PANEL_RECT_KEY = 'panelRect';
+
+export async function loadPanelRect(): Promise<PanelRect | null> {
+  const stored = (await browser.storage.local.get(PANEL_RECT_KEY))[PANEL_RECT_KEY] as Partial<PanelRect> | undefined;
+  if (!stored) return null;
+  const { left, top, width, height } = stored;
+  if ([left, top, width, height].every((n) => typeof n === 'number' && Number.isFinite(n))) {
+    return { left: left!, top: top!, width: width!, height: height! };
+  }
+  return null;
+}
+
+export async function savePanelRect(rect: PanelRect): Promise<void> {
+  await browser.storage.local.set({ [PANEL_RECT_KEY]: rect });
 }

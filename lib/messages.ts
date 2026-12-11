@@ -1,0 +1,80 @@
+import type { ErrorKind } from './errors';
+
+export const MENU_ID = 'explain-this';
+export const PORT_NAME = 'llm';
+export const PANEL_SCRIPT = '/content-scripts/panel.js';
+
+export interface ChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+// Background to tab (tabs.sendMessage). The panel replies { ok: true }.
+export interface ExplainMessage {
+  type: 'explain';
+  requestId: string;
+  selectionText: string;
+}
+
+export interface ExplainAck {
+  ok: true;
+}
+
+// Panel to background (runtime.sendMessage). Content scripts can't open the options page.
+export interface OpenOptionsMessage {
+  type: 'openOptions';
+}
+
+// Port "llm", panel to background.
+export type PortRequest =
+  | { type: 'start'; requestId: string; messages: ChatMessage[] }
+  | { type: 'stop'; requestId: string }
+  | { type: 'ping' };
+
+// Port "llm", background to panel.
+export type PortResponse =
+  | { type: 'delta'; requestId: string; content?: string; reasoning?: string }
+  | { type: 'done'; requestId: string; finishReason: string | null }
+  | { type: 'error'; requestId: string; kind: ErrorKind; message: string; status?: number };
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+export function isExplainMessage(value: unknown): value is ExplainMessage {
+  return (
+    isObject(value) &&
+    value.type === 'explain' &&
+    typeof value.requestId === 'string' &&
+    typeof value.selectionText === 'string'
+  );
+}
+
+export function isOpenOptionsMessage(value: unknown): value is OpenOptionsMessage {
+  return isObject(value) && value.type === 'openOptions';
+}
+
+const ROLES = new Set(['system', 'user', 'assistant']);
+
+function isChatMessage(value: unknown): value is ChatMessage {
+  return isObject(value) && typeof value.role === 'string' && ROLES.has(value.role) && typeof value.content === 'string';
+}
+
+export function isPortRequest(value: unknown): value is PortRequest {
+  if (!isObject(value)) return false;
+  switch (value.type) {
+    case 'start':
+      return (
+        typeof value.requestId === 'string' &&
+        Array.isArray(value.messages) &&
+        value.messages.length > 0 &&
+        value.messages.every(isChatMessage)
+      );
+    case 'stop':
+      return typeof value.requestId === 'string';
+    case 'ping':
+      return true;
+    default:
+      return false;
+  }
+}
