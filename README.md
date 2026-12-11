@@ -4,6 +4,17 @@ A browser extension for Chrome, Edge and Firefox. Highlight text on a page, righ
 
 Works with oMLX, a LiteLLM proxy and llama.cpp `llama-server`. See [the implementation plan](explain-this-implementation-plan.md) for the full design.
 
+## Use the prebuilt extension (no npm needed)
+
+The repository includes ready-to-load builds, so you can install the extension on a machine without Node.js or npm (for example Windows). Clone the repository, or download it as a zip from GitHub and extract it.
+
+- **Chrome or Edge:** open `chrome://extensions` or `edge://extensions`, turn on Developer mode, click **Load unpacked** and select the `.output/chrome-mv3` folder.
+- **Firefox (128 or later):** open `about:debugging`, choose This Firefox, click **Load Temporary Add-on** and select `.output/firefox-mv3/manifest.json`. Firefox removes it when it restarts.
+
+Folders starting with a dot can be hidden in Windows File Explorer. Turn on View > Show > Hidden items, or type the path into the folder picker. After pulling a new version, click the reload button on the extension's card (Chrome and Edge) or Reload in `about:debugging` (Firefox).
+
+When you change the code, run `npm run build` and `npm run build:firefox` before committing, so the prebuilt folders stay current.
+
 ## Build
 
 Requires Node.js 20 or later.

@@ -1,5 +1,9 @@
 node_modules/
-.output/
+# Build output. The production builds are committed so the extension can be
+# loaded on a machine without npm. Dev builds and zips stay out of git.
+.output/*
+!.output/chrome-mv3/
+!.output/firefox-mv3/
 .wxt/
 web-ext.config.ts
 *.log
