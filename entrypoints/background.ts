@@ -8,6 +8,7 @@ import {
   PORT_NAME,
   isOpenOptionsMessage,
   isPortRequest,
+  newRequestId,
   type ExplainAck,
   type ExplainMessage,
   type PortRequest,
@@ -49,7 +50,7 @@ async function handleMenuClick(info: Browser.contextMenus.OnClickData, tab?: Bro
   const tabId = tab.id;
   const message: ExplainMessage = {
     type: 'explain',
-    requestId: crypto.randomUUID(),
+    requestId: newRequestId(),
     selectionText: info.selectionText ?? '',
   };
 

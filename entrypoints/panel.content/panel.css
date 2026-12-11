@@ -333,6 +333,7 @@ button {
 .composer textarea {
   flex: 1;
   resize: none;
+  field-sizing: content;
   min-height: 36px;
   max-height: 120px;
   padding: 7px 8px;

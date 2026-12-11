@@ -5,6 +5,7 @@
   import { readPageText, type SelectionInfo } from '../../lib/extract';
   import {
     PORT_NAME,
+    newRequestId,
     type ChatMessage,
     type OpenOptionsMessage,
     type PortRequest,
@@ -118,7 +119,7 @@
     }
     const messages = fit.messages;
 
-    const requestId = crypto.randomUUID();
+    const requestId = newRequestId();
     const p = browser.runtime.connect({ name: PORT_NAME });
     port = p;
     activeRequestId = requestId;
@@ -312,7 +313,7 @@
   }
 
   onMount(() => {
-    root.focus();
+    root.focus({ preventScroll: true });
     void start();
   });
 

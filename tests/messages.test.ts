@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isExplainMessage, isPortRequest } from '../lib/messages';
+import { isExplainMessage, isPortRequest, newRequestId } from '../lib/messages';
 
 describe('isPortRequest', () => {
   it('accepts a start request with valid messages', () => {
@@ -39,5 +39,20 @@ describe('isExplainMessage', () => {
 
   it('rejects a message without selectionText', () => {
     expect(isExplainMessage({ type: 'explain', requestId: 'r' })).toBe(false);
+  });
+});
+
+describe('newRequestId', () => {
+  it('works without crypto.randomUUID, which is missing on http:// pages', () => {
+    const original = crypto.randomUUID;
+    Object.defineProperty(crypto, 'randomUUID', { value: undefined, configurable: true });
+    try {
+      const a = newRequestId();
+      const b = newRequestId();
+      expect(a).toMatch(/^[0-9a-f]{32}$/);
+      expect(a).not.toBe(b);
+    } finally {
+      Object.defineProperty(crypto, 'randomUUID', { value: original, configurable: true });
+    }
   });
 });

@@ -25,37 +25,41 @@
   const waitSeconds = $derived(Math.max(0, Math.floor((now - exchange.startedAt) / 1000)));
   const thinkingOnly = $derived(exchange.state === 'streaming' && !exchange.answer && !!exchange.reasoning);
 
-  async function copyText(text: string, button?: HTMLElement): Promise<void> {
-    let ok = false;
+  /** Copy to the clipboard. `button` is the clicked button; the fallback textarea goes next to it. */
+  async function copyText(text: string, button: HTMLElement): Promise<boolean> {
     try {
       await navigator.clipboard.writeText(text);
-      ok = true;
+      return true;
     } catch {
-      // navigator.clipboard is missing on http pages. Fall back to a hidden textarea.
+      // navigator.clipboard is missing on http:// pages. Fall back to a hidden textarea.
       const area = document.createElement('textarea');
       area.value = text;
       area.style.position = 'fixed';
       area.style.opacity = '0';
-      (button?.getRootNode() as ShadowRoot | Document | undefined)?.appendChild?.(area);
+      button.after(area);
       area.select();
-      ok = document.execCommand('copy');
+      const ok = document.execCommand('copy');
       area.remove();
+      button.focus();
+      return ok;
     }
-    if (!ok) return;
-    if (button) {
-      button.textContent = 'Copied';
-      setTimeout(() => (button.textContent = 'Copy'), 1500);
-    } else {
+  }
+
+  async function copyAnswer(e: MouseEvent) {
+    if (await copyText(exchange.answer, e.currentTarget as HTMLElement)) {
       copied = true;
       setTimeout(() => (copied = false), 1500);
     }
   }
 
-  function onMarkdownClick(e: MouseEvent) {
+  async function onMarkdownClick(e: MouseEvent) {
     const button = (e.target as HTMLElement).closest('button.copy-code') as HTMLElement | null;
     if (!button) return;
     const code = button.parentElement?.querySelector('pre code')?.textContent ?? '';
-    void copyText(code, button);
+    if (await copyText(code, button)) {
+      button.textContent = 'Copied';
+      setTimeout(() => (button.textContent = 'Copy'), 1500);
+    }
   }
 </script>
 
@@ -91,7 +95,7 @@
 
   {#if exchange.answer && (exchange.state === 'done' || exchange.state === 'stopped')}
     <div class="answer-actions">
-      <button type="button" class="copy" onclick={() => copyText(exchange.answer)}>{copied ? 'Copied' : 'Copy'}</button>
+      <button type="button" class="copy" onclick={copyAnswer}>{copied ? 'Copied' : 'Copy'}</button>
     </div>
   {/if}
 </div>
