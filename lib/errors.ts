@@ -1,0 +1,60 @@
+export type ErrorKind =
+  | 'unreachable'
+  | 'auth'
+  | 'not_found'
+  | 'model_not_found'
+  | 'context_too_long'
+  | 'permission'
+  | 'server'
+  | 'aborted';
+
+/** An error with a kind and a message that can be shown to the user as is. */
+export class LlmError extends Error {
+  constructor(
+    public kind: ErrorKind,
+    message: string,
+    public status?: number,
+  ) {
+    super(message);
+    this.name = 'LlmError';
+  }
+}
+
+const CONTEXT_RE = /context|token|length/i;
+const MODEL_RE = /model/i;
+
+export function httpError(status: number, body: string, model: string): LlmError {
+  if (status === 401 || status === 403) {
+    return new LlmError('auth', 'The server rejected the API key. Check it in settings.', status);
+  }
+  if (status === 400 && CONTEXT_RE.test(body)) {
+    return new LlmError(
+      'context_too_long',
+      'The request is too long for the model. Lower the context window setting or highlight less.',
+      status,
+    );
+  }
+  if ((status === 400 || status === 404) && MODEL_RE.test(body)) {
+    return new LlmError('model_not_found', `Model "${model}" not found. Choose one in settings.`, status);
+  }
+  if (status === 404) {
+    return new LlmError('not_found', 'Endpoint not found. Check the base URL (it usually ends in /v1).', status);
+  }
+  return new LlmError('server', `Server error ${status}: ${body.slice(0, 300)}`, status);
+}
+
+export function unreachableError(baseUrl: string): LlmError {
+  return new LlmError('unreachable', `Can't reach ${baseUrl}. Is the server running?`);
+}
+
+export function permissionError(origin: string): LlmError {
+  return new LlmError('permission', `No permission to access ${origin}. Open settings to grant it.`);
+}
+
+export function incompleteError(): LlmError {
+  return new LlmError('server', 'The connection closed before the answer finished.');
+}
+
+export function abortedError(): LlmError {
+  return new LlmError('aborted', 'Stopped.');
+}
