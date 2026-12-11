@@ -11,6 +11,7 @@
     type PortRequest,
     type PortResponse,
   } from '../../lib/messages';
+  import { isCloseKey, isSendKey } from '../../lib/keys';
   import { buildFirstMessage, buildHistory } from '../../lib/prompt';
   import { clampRect, loadSettings, savePanelRect, type PanelRect, type Settings } from '../../lib/settings';
   import { computeBudget, fitHistory, trimPage } from '../../lib/trim';
@@ -32,7 +33,8 @@
   let settings = $state<Settings | null>(null);
   let modeLabel = $state('');
   let notices = $state<{ id: number; text: string }[]>([]);
-  let fatal = $state<string | null>(null);
+  /** An error that stops the panel before any request. */
+  let fatal = $state<{ text: string; showSettings: boolean } | null>(null);
   let exchanges = $state<ExchangeState[]>([]);
   let lastError = $state<{ kind: ErrorKind; message: string } | null>(null);
   let input = $state('');
@@ -204,15 +206,14 @@
   // Keyboard
 
   function onPanelKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
+    if (isCloseKey(e)) {
       e.preventDefault();
       onClose();
     }
   }
 
   function onInputKeydown(e: KeyboardEvent) {
-    // isComposing: Enter confirms an IME composition (Chinese, Japanese, Korean) and must not send.
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    if (isSendKey(e)) {
       e.preventDefault();
       ask();
     }
@@ -287,7 +288,7 @@
       extra: `${title}\n${url}`,
     });
     if (budget.tooSmall) {
-      fatal = 'The context window setting is too small for this request.';
+      fatal = { text: 'The context window setting is too small for this request.', showSettings: true };
       return;
     }
     if (budget.selectionCut) addNotice('Your selection is very long, so only the first part was sent.');
@@ -314,7 +315,12 @@
 
   onMount(() => {
     root.focus({ preventScroll: true });
-    void start();
+    start().catch((err: unknown) => {
+      fatal = {
+        text: `Couldn't read this page: ${err instanceof Error ? err.message : String(err)}`,
+        showSettings: false,
+      };
+    });
   });
 
   onDestroy(endRequest);
@@ -356,7 +362,11 @@
         <Notice text={notice.text} onDismiss={() => (notices = notices.filter((n) => n.id !== notice.id))} />
       {/each}
       {#if fatal}
-        <Notice text={fatal} error actions={[{ label: 'Open settings', onclick: openSettings }]} />
+        <Notice
+          text={fatal.text}
+          error
+          actions={fatal.showSettings ? [{ label: 'Open settings', onclick: openSettings }] : []}
+        />
       {/if}
     </div>
   {/if}
