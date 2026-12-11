@@ -60,3 +60,5 @@ With LiteLLM, page text goes to whatever backend the model alias points to. If t
 - Only the top frame is read. Selections inside embedded frames still work, but the context comes from the outer page.
 - Token counts are estimates.
 - No chat history: closing the panel discards the chat.
+
+Small known issues are listed in [known-issues.md](known-issues.md).
