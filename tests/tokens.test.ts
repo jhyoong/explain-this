@@ -20,6 +20,25 @@ describe('estimateTokens', () => {
     expect(estimateTokens('Hello 世界')).toBe(4);
   });
 
+  it('counts each CJK punctuation mark and fullwidth form as 1 token', () => {
+    expect(estimateTokens('。、「」')).toBe(4); // CJK punctuation
+    expect(estimateTokens('ＡＢ１！')).toBe(4); // fullwidth forms
+    expect(estimateTokens('你好。')).toBe(3);
+  });
+
+  it('counts Cyrillic and other non-ASCII letters as 1 token per 2 characters', () => {
+    expect(estimateTokens('Привет')).toBe(3); // 6 Cyrillic
+    // 9 Cyrillic (4.5 tokens) + 1 space (0.25 tokens), rounded up
+    expect(estimateTokens('Привет мир')).toBe(5);
+    expect(estimateTokens('Γειά')).toBe(2); // Greek
+  });
+
+  it('counts digits as 1 token per 2 characters', () => {
+    expect(estimateTokens('1234567890')).toBe(5);
+    // "abc " (1 token) + "12" (1 token)
+    expect(estimateTokens('abc 12')).toBe(2);
+  });
+
   it('returns 0 for empty text', () => {
     expect(estimateTokens('')).toBe(0);
   });

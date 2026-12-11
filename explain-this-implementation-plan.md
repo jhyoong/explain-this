@@ -160,9 +160,10 @@ Panel position and size are saved separately and are not shown as settings.
 
 ### Token estimate (no tokenizer)
 
-- CJK characters (Han, Hiragana, Katakana, Hangul): 1 token each.
-- Everything else: 1 token per 4 characters.
-- Round up. This is approximate and slightly high for English, which is the safer direction.
+- CJK characters (Han, Hiragana, Katakana, Hangul), CJK punctuation and fullwidth forms: 1 token each.
+- Digits and other non-ASCII characters (Cyrillic, Greek, Arabic and so on): 1 token per 2 characters.
+- Everything else (ASCII letters, spaces, punctuation): 1 token per 4 characters.
+- Round up. This is approximate and meant to err on the high side, which is the safer direction.
 
 ### Budget
 
