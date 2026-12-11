@@ -195,7 +195,7 @@ Shown at the top of the panel when trimmed, and can be dismissed:
 ### Follow-ups
 
 - Before each request: `total = estimate(all messages) + maxAnswerTokens`.
-- If `total > contextWindow`, drop the oldest follow-up question and answer pairs. Never drop the first message (page context) or the latest question. Show: "Older follow-ups were dropped to fit the context window."
+- If `total > contextWindow`, drop the oldest follow-up question and answer pairs, then, as a last resort, the first answer. Never drop the first message (page context) or the latest question. Show: "Older follow-ups were dropped to fit the context window."
 - If it still doesn't fit, show an error suggesting a new highlight to start over.
 
 ---

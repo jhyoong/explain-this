@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatMessage } from '../lib/messages';
+import { DEFAULT_SYSTEM_PROMPT } from '../lib/prompt';
 import { estimateTokens } from '../lib/tokens';
-import { computeBudget, cutToTokens, estimateMessages, findAnchor, fitHistory, trimPage } from '../lib/trim';
+import {
+  computeBudget,
+  cutToTokens,
+  estimateMessages,
+  findAnchor,
+  fitHistory,
+  FOLLOW_UP_QUESTION_TOKENS,
+  trimPage,
+} from '../lib/trim';
 
 describe('findAnchor', () => {
   it('uses the only match', () => {
@@ -152,15 +161,22 @@ describe('cutToTokens', () => {
 
 describe('computeBudget', () => {
   const base = { contextWindow: 8192, maxAnswerTokens: 1024, systemPrompt: 'x'.repeat(400), extra: '' };
+  /** Room kept for the first answer and a follow-up question with the base settings. */
+  const reserve = 1024 + FOLLOW_UP_QUESTION_TOKENS;
 
-  it('subtracts the answer, system prompt, selection and 300 overhead from the window', () => {
+  it('subtracts the answer, system prompt, selection, 300 overhead and follow-up room from the window', () => {
     const b = computeBudget({ ...base, selection: 'y'.repeat(400) });
-    expect(b).toEqual({ selection: 'y'.repeat(400), selectionCut: false, pageBudget: 8192 - 1024 - 100 - 100 - 300, tooSmall: false });
+    expect(b).toEqual({
+      selection: 'y'.repeat(400),
+      selectionCut: false,
+      pageBudget: 8192 - 1024 - 100 - 100 - 300 - reserve,
+      tooSmall: false,
+    });
   });
 
   it('also subtracts the title and URL', () => {
     const b = computeBudget({ ...base, selection: 'y'.repeat(400), extra: 'z'.repeat(400) });
-    expect(b.pageBudget).toBe(8192 - 1024 - 100 - 100 - 300 - 100);
+    expect(b.pageBudget).toBe(8192 - 1024 - 100 - 100 - 300 - 100 - reserve);
   });
 
   it('cuts a selection longer than half of the page budget', () => {
@@ -168,7 +184,23 @@ describe('computeBudget', () => {
     const available = 8192 - 1024 - 100 - 300;
     expect(b.selectionCut).toBe(true);
     expect(estimateTokens(b.selection)).toBeLessThanOrEqual(Math.floor(available / 2));
-    expect(b.pageBudget).toBe(available - estimateTokens(b.selection));
+    expect(b.pageBudget).toBe(available - estimateTokens(b.selection) - reserve);
+  });
+
+  it('caps the follow-up room at a quarter of the window left after the answer', () => {
+    const b = computeBudget({ ...base, contextWindow: 4096, selection: 'y'.repeat(400) });
+    expect(b.pageBudget).toBe(4096 - 1024 - 100 - 100 - 300 - (4096 - 1024) / 4);
+  });
+
+  it('still sends the first request in the smallest allowed window with a short selection', () => {
+    const b = computeBudget({
+      contextWindow: 2048,
+      maxAnswerTokens: 1024,
+      systemPrompt: DEFAULT_SYSTEM_PROMPT,
+      selection: 'Lexers are generally quite simple',
+      extra: 'Lexical analysis - Wikipedia\nhttps://en.wikipedia.org/wiki/Lexical_analysis',
+    });
+    expect(b.tooSmall).toBe(false);
   });
 
   it('flags a budget under 500 as too small', () => {
@@ -201,9 +233,28 @@ describe('fitHistory', () => {
     expect(fitHistory(all, limit, 100)).toEqual({ messages: [sys, first, a1, q3, a3, q4], dropped: true, fits: true });
   });
 
+  it('drops the first answer as a last resort, after all older follow-up pairs', () => {
+    const [sys, first, a1, q2, a2, q3] = [
+      msg('system', 10),
+      msg('user', 500),
+      msg('assistant', 500),
+      msg('user', 100),
+      msg('assistant', 100),
+      msg('user', 100),
+    ];
+    // Dropping q2 and a2 is not enough. The latest question joins the first
+    // message, so user and assistant roles keep alternating.
+    expect(fitHistory([sys!, first!, a1!, q2!, a2!, q3!], 1000, 100)).toEqual({
+      messages: [sys, { role: 'user', content: `${first!.content}\n\n${q3!.content}` }],
+      dropped: true,
+      fits: true,
+    });
+  });
+
   it('never drops the first message or the latest question', () => {
     const messages = [msg('user', 500), msg('assistant', 500), msg('user', 100), msg('assistant', 100), msg('user', 500)];
-    const r = fitHistory(messages, 1200, 100);
+    // Too small even after dropping the first answer.
+    const r = fitHistory(messages, 1000, 100);
     expect(r.fits).toBe(false);
     expect(r.messages[0]).toBe(messages[0]);
     expect(r.messages[r.messages.length - 1]).toBe(messages[4]);

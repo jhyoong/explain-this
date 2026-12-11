@@ -49,6 +49,8 @@ export function findAnchor(text: string, selection: string, relativePos: number)
 export const TEMPLATE_OVERHEAD = 300;
 /** Below this many tokens for the page, the request is not sent. */
 export const MIN_PAGE_BUDGET = 500;
+/** Room for a follow-up question, kept on top of one answer, so the first follow-up fits on a long page. */
+export const FOLLOW_UP_QUESTION_TOKENS = 500;
 
 export interface BudgetInput {
   contextWindow: number;
@@ -94,7 +96,19 @@ export function computeBudget(input: BudgetInput): Budget {
     selection = cutToTokens(selection, Math.max(0, Math.floor(available / 2)));
     selectionCut = true;
   }
-  const pageBudget = available - estimateTokens(selection);
+  const room = available - estimateTokens(selection);
+  // Keep room for the first answer and a follow-up question. In smaller windows
+  // this is capped at a quarter of the window left after the answer, and it
+  // never pushes the page under the minimum, so small windows still work.
+  const followUp = Math.max(
+    0,
+    Math.min(
+      input.maxAnswerTokens + FOLLOW_UP_QUESTION_TOKENS,
+      Math.floor((input.contextWindow - input.maxAnswerTokens) / 4),
+      room - MIN_PAGE_BUDGET,
+    ),
+  );
+  const pageBudget = room - followUp;
   return { selection, selectionCut, pageBudget, tooSmall: pageBudget < MIN_PAGE_BUDGET };
 }
 
@@ -232,13 +246,15 @@ export interface FitResult {
 
 /**
  * Drop the oldest follow-up question and answer pairs until the request fits.
- * Never drops the first message (page context), its answer, or the latest question.
+ * As a last resort, drop the first answer too. Never drops the first message
+ * (page context) or the latest question.
  */
 export function fitHistory(messages: ChatMessage[], contextWindow: number, maxAnswerTokens: number): FitResult {
   const fits = (m: ChatMessage[]) => estimateMessages(m) + maxAnswerTokens <= contextWindow;
   if (fits(messages)) return { messages, dropped: false, fits: true };
 
-  let headLength = messages[0]?.role === 'system' ? 2 : 1;
+  const firstLength = messages[0]?.role === 'system' ? 2 : 1;
+  let headLength = firstLength;
   if (messages[headLength]?.role === 'assistant') headLength++;
   if (messages.length <= headLength) return { messages, dropped: false, fits: false };
 
@@ -248,6 +264,14 @@ export function fitHistory(messages: ChatMessage[], contextWindow: number, maxAn
   while (middle.length >= 2) {
     middle = middle.slice(2);
     const candidate = [...head, ...middle, ...latest];
+    if (fits(candidate)) return { messages: candidate, dropped: true, fits: true };
+  }
+  if (headLength > firstLength) {
+    // Drop the first answer. The latest question joins the first message, so
+    // user and assistant roles keep alternating, which some chat templates require.
+    const first = messages[firstLength - 1]!;
+    const joined: ChatMessage = { role: 'user', content: `${first.content}\n\n${latest[0]!.content}` };
+    const candidate = [...messages.slice(0, firstLength - 1), joined];
     if (fits(candidate)) return { messages: candidate, dropped: true, fits: true };
   }
   return { messages: [...head, ...middle, ...latest], dropped: middle.length < messages.length - headLength - 1, fits: false };
