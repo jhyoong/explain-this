@@ -92,15 +92,86 @@ export function validateSettings(s: Settings): SettingsErrors {
 }
 
 /** Merge stored values over the defaults, keeping only known keys of the right type. */
-export function withDefaults(stored: unknown): Settings {
-  const result: Settings = { ...DEFAULT_SETTINGS };
+function mergeKnownKeys<T extends object>(defaults: T, stored: unknown): T {
+  const result: T = { ...defaults };
   if (!stored || typeof stored !== 'object') return result;
   const record = stored as Record<string, unknown>;
-  for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
-    if (typeof record[key] === typeof DEFAULT_SETTINGS[key]) {
-      (result as unknown as Record<string, unknown>)[key] = record[key];
+  for (const key of Object.keys(defaults) as (keyof T & string)[]) {
+    if (typeof record[key] === typeof defaults[key]) {
+      (result as Record<string, unknown>)[key] = record[key];
     }
   }
+  return result;
+}
+
+export function withDefaults(stored: unknown): Settings {
+  return mergeKnownKeys(DEFAULT_SETTINGS, stored);
+}
+
+// Read this (text to speech). Stored apart from the Explain settings.
+
+export type TtsFormat = 'mp3' | 'wav' | 'opus' | 'aac' | 'flac';
+/** pcm is left out: it has no header, so the browser can't decode it. */
+export const TTS_FORMATS: readonly TtsFormat[] = ['mp3', 'wav', 'opus', 'aac', 'flac'];
+
+export interface TtsSettings {
+  /** Empty means Read this is not set up. */
+  baseUrl: string;
+  model: string;
+  /** Empty: left out of the request, so the server's default voice is used. */
+  voice: string;
+  speed: number;
+  responseFormat: TtsFormat;
+  /** Sent only when set. */
+  instructions: string;
+  /** Long selections are split into requests of at most this many characters. */
+  maxChunkChars: number;
+}
+
+export type TtsSettingsErrors = Partial<Record<keyof TtsSettings, string>>;
+
+export const MIN_TTS_SPEED = 0.25;
+export const MAX_TTS_SPEED = 4;
+export const MIN_CHUNK_CHARS = 100;
+
+export const DEFAULT_TTS_SETTINGS: TtsSettings = {
+  baseUrl: '',
+  model: '',
+  voice: '',
+  speed: 1,
+  responseFormat: 'mp3',
+  instructions: '',
+  maxChunkChars: 400,
+};
+
+export function validateTtsSettings(s: TtsSettings): TtsSettingsErrors {
+  const errors: TtsSettingsErrors = {};
+
+  if (s.baseUrl.trim()) {
+    const url = parseUrl(s.baseUrl.trim());
+    if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:')) {
+      errors.baseUrl = 'Leave empty, or enter a full http:// or https:// URL, for example http://localhost:8000/v1';
+    }
+  }
+
+  if (!Number.isFinite(s.speed) || s.speed < MIN_TTS_SPEED || s.speed > MAX_TTS_SPEED) {
+    errors.speed = `Must be between ${MIN_TTS_SPEED} and ${MAX_TTS_SPEED}.`;
+  }
+
+  if (!TTS_FORMATS.includes(s.responseFormat)) {
+    errors.responseFormat = 'Choose mp3, wav, opus, aac or flac.';
+  }
+
+  if (!Number.isInteger(s.maxChunkChars) || s.maxChunkChars < MIN_CHUNK_CHARS) {
+    errors.maxChunkChars = `Must be a whole number of at least ${MIN_CHUNK_CHARS}.`;
+  }
+
+  return errors;
+}
+
+export function ttsWithDefaults(stored: unknown): TtsSettings {
+  const result = mergeKnownKeys(DEFAULT_TTS_SETTINGS, stored);
+  if (!TTS_FORMATS.includes(result.responseFormat)) result.responseFormat = DEFAULT_TTS_SETTINGS.responseFormat;
   return result;
 }
 
@@ -181,6 +252,28 @@ export async function loadApiKey(): Promise<string> {
 
 export async function saveApiKey(apiKey: string): Promise<void> {
   await browser.storage.local.set({ [API_KEY_KEY]: apiKey.trim() });
+}
+
+const TTS_SETTINGS_KEY = 'ttsSettings';
+const TTS_API_KEY_KEY = 'ttsApiKey';
+
+export async function loadTtsSettings(): Promise<TtsSettings> {
+  const stored = await browser.storage.local.get(TTS_SETTINGS_KEY);
+  return ttsWithDefaults(stored[TTS_SETTINGS_KEY]);
+}
+
+export async function saveTtsSettings(settings: TtsSettings): Promise<void> {
+  await browser.storage.local.set({ [TTS_SETTINGS_KEY]: settings });
+}
+
+export async function loadTtsApiKey(): Promise<string> {
+  const stored = await browser.storage.local.get(TTS_API_KEY_KEY);
+  const value = stored[TTS_API_KEY_KEY];
+  return typeof value === 'string' ? value : '';
+}
+
+export async function saveTtsApiKey(apiKey: string): Promise<void> {
+  await browser.storage.local.set({ [TTS_API_KEY_KEY]: apiKey.trim() });
 }
 
 const PANEL_RECT_KEY = 'panelRect';

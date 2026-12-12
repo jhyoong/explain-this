@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SETTINGS,
+  DEFAULT_TTS_SETTINGS,
   MIN_PANEL_HEIGHT,
   MIN_PANEL_WIDTH,
   clampRect,
@@ -8,9 +9,12 @@ import {
   isLocalUrl,
   normalizeBaseUrl,
   originPattern,
+  ttsWithDefaults,
   validateSettings,
+  validateTtsSettings,
   viewportSize,
   withDefaults,
+  type TtsFormat,
 } from '../lib/settings';
 
 describe('validateSettings', () => {
@@ -171,5 +175,68 @@ describe('panel geometry', () => {
     const [width, height] = viewportSize(doc, { innerWidth: 1280, innerHeight: 800 });
     expect([width, height]).toEqual([1280, 800]);
     expect(defaultRect(width, height).top).toBe(800 - 560 - 16);
+  });
+});
+
+describe('DEFAULT_TTS_SETTINGS', () => {
+  it('matches the spec', () => {
+    expect(DEFAULT_TTS_SETTINGS).toEqual({
+      baseUrl: '',
+      model: '',
+      voice: '',
+      speed: 1,
+      responseFormat: 'mp3',
+      instructions: '',
+      maxChunkChars: 400,
+    });
+  });
+});
+
+describe('validateTtsSettings', () => {
+  it('accepts the defaults, which have no base URL', () => {
+    expect(validateTtsSettings(DEFAULT_TTS_SETTINGS)).toEqual({});
+  });
+
+  it('accepts a full http URL', () => {
+    expect(validateTtsSettings({ ...DEFAULT_TTS_SETTINGS, baseUrl: 'http://localhost:8000/v1' })).toEqual({});
+  });
+
+  it('rejects a base URL that does not parse or is not http or https', () => {
+    expect(validateTtsSettings({ ...DEFAULT_TTS_SETTINGS, baseUrl: 'not a url' }).baseUrl).toBeDefined();
+    expect(validateTtsSettings({ ...DEFAULT_TTS_SETTINGS, baseUrl: 'ftp://localhost/v1' }).baseUrl).toBeDefined();
+  });
+
+  it('accepts speed 0.25 and 4, and rejects 0.2 and 4.1', () => {
+    expect(validateTtsSettings({ ...DEFAULT_TTS_SETTINGS, speed: 0.25 })).toEqual({});
+    expect(validateTtsSettings({ ...DEFAULT_TTS_SETTINGS, speed: 4 })).toEqual({});
+    expect(validateTtsSettings({ ...DEFAULT_TTS_SETTINGS, speed: 0.2 }).speed).toBe('Must be between 0.25 and 4.');
+    expect(validateTtsSettings({ ...DEFAULT_TTS_SETTINGS, speed: 4.1 }).speed).toBeDefined();
+  });
+
+  it('rejects a chunk size under 100 or not a whole number', () => {
+    expect(validateTtsSettings({ ...DEFAULT_TTS_SETTINGS, maxChunkChars: 100 })).toEqual({});
+    expect(validateTtsSettings({ ...DEFAULT_TTS_SETTINGS, maxChunkChars: 99 }).maxChunkChars).toBe(
+      'Must be a whole number of at least 100.',
+    );
+    expect(validateTtsSettings({ ...DEFAULT_TTS_SETTINGS, maxChunkChars: 150.5 }).maxChunkChars).toBeDefined();
+  });
+
+  it('rejects an unknown format', () => {
+    const errors = validateTtsSettings({ ...DEFAULT_TTS_SETTINGS, responseFormat: 'pcm' as TtsFormat });
+    expect(errors.responseFormat).toBe('Choose mp3, wav, opus, aac or flac.');
+  });
+});
+
+describe('ttsWithDefaults', () => {
+  it('returns the defaults when nothing is stored', () => {
+    expect(ttsWithDefaults(undefined)).toEqual(DEFAULT_TTS_SETTINGS);
+  });
+
+  it('keeps known keys of the right type only', () => {
+    expect(ttsWithDefaults({ voice: 'alloy', speed: '2', extra: 1 })).toEqual({ ...DEFAULT_TTS_SETTINGS, voice: 'alloy' });
+  });
+
+  it('replaces an unknown format with mp3', () => {
+    expect(ttsWithDefaults({ responseFormat: 'pcm' }).responseFormat).toBe('mp3');
   });
 });
