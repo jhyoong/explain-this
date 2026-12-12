@@ -1,6 +1,6 @@
 # explain-this
 
-A browser extension for Chrome, Edge and Firefox. Highlight text on a page, right-click **Explain this**, and your local OpenAI-compatible LLM explains it using the page as context. Ask follow-up questions in a small panel on the page.
+A browser extension for Chrome, Edge and Firefox. Highlight text on a page, right-click **Explain this**, and your local OpenAI-compatible LLM explains it using the page as context. Ask follow-up questions in a small panel on the page. Right-click **Read this** instead to hear the highlighted text read aloud by a local text-to-speech (TTS) model.
 
 Works with oMLX, a LiteLLM proxy and llama.cpp `llama-server`. See [the implementation plan](explain-this-implementation-plan.md) for the full design.
 
@@ -84,11 +84,39 @@ Click the toolbar button to open the settings.
 
 With LiteLLM, page text goes to whatever backend the model alias points to. If that is a cloud provider, the page content leaves your machine.
 
+## Read this
+
+Highlight text, right-click and choose **Read this**. The extension sends only the highlighted text to your TTS model and plays the audio. A speaker icon appears in the bottom-left corner of the page while it plays. Click it to stop. Otherwise the whole selection plays and the icon goes away at the end.
+
+With two menu items, the browser puts them in a submenu: **Explain This** > **Explain this** / **Read this**.
+
+### Set up Read this
+
+Read this has its own endpoint, in the **Read this** section of the settings.
+
+1. If your Explain server also serves a TTS model, click **Copy from Explain endpoint**. This copies the base URL and API key. Otherwise, type the base URL and API key of your TTS server.
+2. Choose a TTS model. Click **Refresh** to load the server's model list.
+3. Optional: set the voice, speed, audio format and instructions. Voice names depend on the model.
+4. Click **Play test sound** to hear the settings, then **Save**.
+
+Read this calls `POST {base URL}/audio/speech`, the OpenAI-compatible speech endpoint.
+
+| Server | Serves `/v1/audio/speech` |
+|---|---|
+| oMLX | Yes, with a TTS model loaded |
+| LiteLLM proxy | Yes, when the model alias points to a TTS backend |
+| llama.cpp `llama-server` | No. Read this shows "This server has no text-to-speech endpoint". |
+
+Long selections are split into requests of at most **Max characters per request** (400 by default) and played one after another. If the server says the text is too long, lower that number.
+
+With LiteLLM, the selected text goes to whatever backend the model alias points to. If that is a cloud provider, the text leaves your machine.
+
 ## Limitations
 
 - Doesn't run on browser internal pages, extension store pages or built-in PDF viewers. The toolbar button shows "!" when that happens.
 - Only the top frame is read. Selections inside embedded frames still work, but the context comes from the outer page.
 - Token counts are estimates.
 - No chat history: closing the panel discards the chat.
+- Read this has no pause or seek. It reads only the selection, never the rest of the page.
 
 Small known issues are listed in [known-issues.md](known-issues.md).
