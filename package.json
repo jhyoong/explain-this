@@ -2,7 +2,7 @@
   "name": "explain-this",
   "description": "Highlight text, right-click Explain this, and a local LLM explains it using the page as context.",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "scripts": {
     "dev": "wxt",
