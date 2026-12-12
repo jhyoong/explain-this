@@ -37,6 +37,7 @@ export async function request(
   url: string,
   init: RequestInit,
   model: string,
+  toError: (status: number, body: string, model: string) => LlmError = httpError,
 ): Promise<Response> {
   let res: Response;
   try {
@@ -47,7 +48,7 @@ export async function request(
   }
   if (!res.ok) {
     const body = await res.text().catch(() => '');
-    throw httpError(res.status, body, model);
+    throw toError(res.status, body, model);
   }
   return res;
 }
