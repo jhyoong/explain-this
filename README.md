@@ -6,12 +6,12 @@ Works with oMLX, a LiteLLM proxy and llama.cpp `llama-server`. See [the implemen
 
 ## Use the prebuilt extension (no npm needed)
 
-The repository includes ready-to-load builds, so you can install the extension on a machine without Node.js or npm (for example Windows). Clone the repository, or download it as a zip from GitHub and extract it.
+You can install the extension on a machine without Node.js or npm (for example Windows).
 
-- **Chrome or Edge:** open `chrome://extensions` or `edge://extensions`, turn on Developer mode, click **Load unpacked** and select the `.output/chrome-mv3` folder.
-- **Firefox (128 or later):** open `about:debugging`, choose This Firefox, click **Load Temporary Add-on** and select `.output/firefox-mv3/manifest.json`. Firefox removes it when it restarts.
+- **Firefox (128 or later):** download the signed `.xpi` from the [Releases page](https://github.com/jhyoong/explain-this/releases). Open `about:addons`, click the gear icon, choose **Install Add-on From File** and select the `.xpi`. Firefox keeps it after a restart. To update, install the newer `.xpi` the same way.
+- **Chrome or Edge:** clone the repository, or download it as a zip from GitHub and extract it. Open `chrome://extensions` or `edge://extensions`, turn on Developer mode, click **Load unpacked** and select the `.output/chrome-mv3` folder. After pulling a new version, click the reload button on the extension's card.
 
-Folders starting with a dot can be hidden in Windows File Explorer. Turn on View > Show > Hidden items, or type the path into the folder picker. After pulling a new version, click the reload button on the extension's card (Chrome and Edge) or Reload in `about:debugging` (Firefox).
+Folders starting with a dot can be hidden in Windows File Explorer. Turn on View > Show > Hidden items, or type the path into the folder picker.
 
 When you change the code, run `npm run build` and `npm run build:firefox` before committing, so the prebuilt folders stay current.
 
@@ -45,8 +45,27 @@ Other commands:
 ### Firefox (128 or later)
 
 - **For a quick test:** open `about:debugging`, choose This Firefox, click **Load Temporary Add-on** and select `.output/firefox-mv3/manifest.json`. Firefox removes it when it restarts.
-- **To keep it:** run `npm run zip:firefox`, then sign the zip as unlisted. Either upload it on addons.mozilla.org with the "On your own" option, or run `npx web-ext sign --channel=unlisted --source-dir .output/firefox-mv3 --api-key ... --api-secret ...` with your AMO API credentials. Install the signed `.xpi`.
+- **To keep it:** install the signed `.xpi` from the [Releases page](https://github.com/jhyoong/explain-this/releases), as described above.
 - The Firefox add-on ID is set in `wxt.config.ts` (`explain-this@personal.local`). Change it before you sign for the first time, if you want a different one. Keep it the same after that.
+
+### Sign and release a new Firefox version
+
+Regular Firefox only keeps add-ons that Mozilla has signed. Sign them as unlisted, so Mozilla signs the add-on without listing it on addons.mozilla.org (AMO).
+
+1. Raise the version in `package.json`. AMO does not sign the same version twice.
+2. Run `npm run build` and `npm run build:firefox`, then commit and push the updated `.output/` folders. The release tag in step 4 is created on the latest commit of `main` on GitHub.
+3. Get your API credentials from the [AMO API key page](https://addons.mozilla.org/developers/addon/api/key/) and sign:
+   ```sh
+   export WEB_EXT_API_KEY=...      # JWT issuer
+   export WEB_EXT_API_SECRET=...   # JWT secret
+   npx web-ext sign --channel=unlisted --source-dir .output/firefox-mv3
+   ```
+   The signed `.xpi` is saved in `web-ext-artifacts/`. Keep your credentials out of the repository. `web-ext-artifacts/` and the `.amo-upload-uuid` file that web-ext writes are listed in `.gitignore`.
+4. Rename the file and publish it as a release:
+   ```sh
+   cp web-ext-artifacts/<signed-file>.xpi web-ext-artifacts/explain-this-<version>.xpi
+   gh release create v<version> web-ext-artifacts/explain-this-<version>.xpi --target main --title "v<version>"
+   ```
 
 ## Set up
 
