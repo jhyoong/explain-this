@@ -1,0 +1,109 @@
+/* Loaded into the reader's shadow root. Use px, not rem: rem follows the page's font size. */
+
+.reader {
+  --bg: #ffffff;
+  --fg: #1d1d1f;
+  --border: #d2d2d7;
+  --accent: #0a66c2;
+  --err: #c0362c;
+
+  /* Bottom-left, so it stays clear of the Explain panel, which opens bottom-right. */
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 2147483647;
+  font: 13px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  text-align: left;
+}
+
+@media (prefers-color-scheme: dark) {
+  .reader {
+    --bg: #1c1c1e;
+    --fg: #f2f2f7;
+    --border: #3a3a3c;
+    --accent: #4c9aff;
+    --err: #ff6b5e;
+  }
+}
+
+.icon {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--accent);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+}
+
+.icon:hover,
+.icon:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.icon.loading {
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon.loading {
+    animation: none;
+  }
+}
+
+.error {
+  box-sizing: border-box;
+  max-width: 320px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--err);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+
+.error p {
+  margin: 0 0 8px;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.actions button {
+  margin: 0;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.actions button:hover,
+.actions button:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}

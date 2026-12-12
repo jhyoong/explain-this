@@ -6,13 +6,20 @@ import {
 } from 'wxt/utils/content-script-ui/shadow-root';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import { readSelection, type SelectionInfo } from '../../lib/extract';
-import { isExplainMessage, type ExplainAck } from '../../lib/messages';
+import { isExplainMessage, isReadMessage, type ExplainAck } from '../../lib/messages';
 import { clampRect, defaultRect, loadPanelRect, viewportSize, type PanelRect } from '../../lib/settings';
 import Panel from './Panel.svelte';
+import Reader from './Reader.svelte';
 // Inlined, because a script injected at runtime has no page match for fetching its CSS file.
 import panelCss from './panel.css?inline';
+import readerCss from './reader.css?inline';
 
 type App = ReturnType<typeof mount>;
+
+interface ReaderProps {
+  text: string;
+  onClose: () => void;
+}
 
 interface PanelProps {
   requestId: string;
@@ -30,14 +37,21 @@ export default defineContentScript({
     let props: PanelProps | null = null;
     let uiPromise: Promise<ShadowRootContentScriptUi<App>> | null = null;
     let openCount = 0;
+    let readerProps: ReaderProps | null = null;
+    let readerPromise: Promise<ShadowRootContentScriptUi<App>> | null = null;
+    let readerCount = 0;
 
     // Registered before any async setup, so the first acknowledgement works.
     const onMessage = (message: unknown, _sender: unknown, sendResponse: (reply: ExplainAck) => void) => {
-      if (!isExplainMessage(message)) return;
-      sendResponse({ ok: true });
-      // Read the selection now, before the panel takes focus.
-      const selection = readSelection(message.selectionText);
-      void open(message.requestId, selection);
+      if (isExplainMessage(message)) {
+        sendResponse({ ok: true });
+        // Read the selection now, before the panel takes focus.
+        const selection = readSelection(message.selectionText);
+        void open(message.requestId, selection);
+      } else if (isReadMessage(message)) {
+        sendResponse({ ok: true });
+        void openReader(readSelection(message.selectionText).text);
+      }
     };
     browser.runtime.onMessage.addListener(onMessage);
     ctx.onInvalidated(() => browser.runtime.onMessage.removeListener(onMessage));
@@ -80,6 +94,39 @@ export default defineContentScript({
 
     function close() {
       void uiPromise?.then((ui) => ui.remove());
+    }
+
+    // "Read this": a speaker icon that plays the selection. Independent of the panel.
+
+    function createReaderUi() {
+      return createShadowRootUi<App>(ctx, {
+        name: 'explain-this-reader',
+        mode: 'closed',
+        css: readerCss,
+        position: 'inline',
+        anchor: document.documentElement,
+        append: 'last',
+        isolateEvents: true,
+        onMount: (container) => mount(Reader, { target: container, props: readerProps! }),
+        onRemove: (app) => {
+          if (app) void unmount(app);
+        },
+      });
+    }
+
+    async function openReader(text: string) {
+      const thisOpen = ++readerCount;
+      readerPromise ??= createReaderUi();
+      const ui = await readerPromise;
+      if (thisOpen !== readerCount) return; // A newer "Read this" arrived meanwhile.
+      readerProps = { text, onClose: closeReader };
+      // Unmounting the old reader stops its audio.
+      ui.remove();
+      ui.mount();
+    }
+
+    function closeReader() {
+      void readerPromise?.then((ui) => ui.remove());
     }
   },
 });
