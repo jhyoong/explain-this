@@ -220,14 +220,20 @@
 
     <label for="model">Model</label>
     <div class="row">
-      <input id="model" list="model-list" bind:value={form.model} placeholder="Empty: use the server's only model" />
+      <input id="model" bind:value={form.model} placeholder="Empty: use the server's only model" />
       <button type="button" onclick={() => refreshModels()}>Refresh</button>
     </div>
-    <datalist id="model-list">
-      {#each models as m (m)}<option value={m}></option>{/each}
-    </datalist>
+    {#if models.length > 0}
+      <select
+        aria-label="Models on the server"
+        value={models.includes(form.model) ? form.model : ''}
+        onchange={(e) => (form.model = e.currentTarget.value)}
+      >
+        <option value="">Pick one of {models.length} model{models.length === 1 ? '' : 's'} on the server</option>
+        {#each models as m (m)}<option value={m}>{m}</option>{/each}
+      </select>
+    {/if}
     {#if modelsStatus.text}<p class={modelsStatus.state}>{modelsStatus.text}</p>{/if}
-    {#if models.length > 0}<p class="hint">{models.length} model{models.length === 1 ? '' : 's'} available.</p>{/if}
   </section>
 
   <section>

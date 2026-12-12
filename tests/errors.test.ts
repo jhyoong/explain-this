@@ -167,6 +167,41 @@ describe('ttsHttpError', () => {
       message: 'Server error 400: Unsupported response_format: aac',
     });
   });
+
+  // LiteLLM adds "Received Model Group=..." to every error, so "model" alone means nothing.
+  const litellm = (message: string) =>
+    JSON.stringify({
+      error: {
+        message: `litellm.BadRequestError: OpenAIException - ${message}\nReceived Model Group=Studio-Speech\nAvailable Model Group Fallbacks=None`,
+        type: null,
+        param: null,
+        code: '400',
+      },
+    });
+
+  it('maps a voice 400 to bad_voice and shows the server message', () => {
+    const body = litellm("Unknown voice 'alloy'. The upstream supports exactly: serena, vivian, ryan");
+    const e = ttsHttpError(400, body, 'Studio-Speech', url);
+    expect(e.kind).toBe('bad_voice');
+    expect(e.message).toContain('Set "Voice" in settings to one the model supports.');
+    expect(e.message).toContain("Unknown voice 'alloy'. The upstream supports exactly: serena, vivian, ryan");
+  });
+
+  it('does not call an unrelated LiteLLM 400 a missing model', () => {
+    const e = ttsHttpError(400, litellm('speed must be at most 2.0'), 'Studio-Speech', url);
+    expect(e.kind).toBe('server');
+    expect(e.message).toContain('Server error 400: litellm.BadRequestError: OpenAIException - speed must be at most 2.0');
+  });
+
+  it('maps the LiteLLM missing model 400 to model_not_found', () => {
+    const body = litellm('Invalid model name passed in model=Studio-Speech. Call `/v1/models` to view available models.');
+    expect(ttsHttpError(400, body, 'Studio-Speech', url).kind).toBe('model_not_found');
+  });
+
+  it('maps the OpenAI missing model 404 to model_not_found', () => {
+    const body = '{"error":{"message":"The model `tts-2` does not exist or you do not have access to it.","code":"model_not_found"}}';
+    expect(ttsHttpError(404, body, 'tts-2', url).kind).toBe('model_not_found');
+  });
 });
 
 describe('Read this errors', () => {

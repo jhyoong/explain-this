@@ -141,14 +141,20 @@
 
   <label for="tts-model">Model</label>
   <div class="row">
-    <input id="tts-model" list="tts-model-list" bind:value={form.model} placeholder="Empty: use the server's only model" />
+    <input id="tts-model" bind:value={form.model} placeholder="Empty: use the server's only model" />
     <button type="button" onclick={refreshModels}>Refresh</button>
   </div>
-  <datalist id="tts-model-list">
-    {#each models as m (m)}<option value={m}></option>{/each}
-  </datalist>
+  {#if models.length > 0}
+    <select
+      aria-label="Models on the server"
+      value={models.includes(form.model) ? form.model : ''}
+      onchange={(e) => (form.model = e.currentTarget.value)}
+    >
+      <option value="">Pick one of {models.length} model{models.length === 1 ? '' : 's'} on the server</option>
+      {#each models as m (m)}<option value={m}>{m}</option>{/each}
+    </select>
+  {/if}
   {#if modelsStatus.text}<p class={modelsStatus.state}>{modelsStatus.text}</p>{/if}
-  {#if models.length > 0}<p class="hint">{models.length} model{models.length === 1 ? '' : 's'} available.</p>{/if}
 
   <h3>Test</h3>
   <div class="row">
@@ -162,7 +168,10 @@
   <h3>Voice</h3>
   <label for="tts-voice">Voice</label>
   <input id="tts-voice" bind:value={form.voice} placeholder="Empty: the server's default" />
-  <p class="hint">Voice names depend on the model, for example alloy or af_heart. Empty: the server's default.</p>
+  <p class="hint">
+    Voice names depend on the model, for example alloy or af_heart. Some servers need one. If the server rejects
+    the voice, its error message often lists the voices it supports.
+  </p>
 
   <label for="tts-speed">Speed ({MIN_TTS_SPEED} to {MAX_TTS_SPEED})</label>
   <input id="tts-speed" type="number" min={MIN_TTS_SPEED} max={MAX_TTS_SPEED} step="0.05" bind:value={form.speed} />

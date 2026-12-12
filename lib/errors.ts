@@ -8,7 +8,8 @@ export type ErrorKind =
   | 'server'
   | 'aborted'
   | 'not_set_up'
-  | 'bad_audio';
+  | 'bad_audio'
+  | 'bad_voice';
 
 /** An error with a kind and a message that can be shown to the user as is. */
 export class LlmError extends Error {
@@ -46,6 +47,24 @@ export function httpError(status: number, body: string, model: string): LlmError
 }
 
 const TTS_LENGTH_RE = /too long|length|characters|tokens/i;
+const TTS_VOICE_RE = /voice|speaker/i;
+// Only a message that says the model is missing. A bare "model" is not enough:
+// LiteLLM adds "Received Model Group=..." to every error.
+const TTS_MODEL_MISSING_RE =
+  /model_not_found|(invalid|unknown|no such) model|model\b[^.]*\b(not found|does not exist|not available)/i;
+
+/** The message inside a JSON error body, or the body itself. */
+function serverMessage(body: string): string {
+  try {
+    const json = JSON.parse(body) as { error?: unknown; detail?: unknown; message?: unknown } | null;
+    const error = json?.error as { message?: unknown } | string | undefined;
+    const message = typeof error === 'string' ? error : (error?.message ?? json?.detail ?? json?.message);
+    if (typeof message === 'string' && message.trim()) return message.trim();
+  } catch {
+    // Not JSON.
+  }
+  return body.trim();
+}
 
 /** Like httpError, with wording for text-to-speech requests. */
 export function ttsHttpError(status: number, body: string, model: string, speechUrl: string): LlmError {
@@ -59,7 +78,15 @@ export function ttsHttpError(status: number, body: string, model: string, speech
       status,
     );
   }
-  if ((status === 400 || status === 404) && MODEL_RE.test(body)) {
+  const detail = serverMessage(body).slice(0, 300);
+  if ((status === 400 || status === 422) && TTS_VOICE_RE.test(body)) {
+    return new LlmError(
+      'bad_voice',
+      `The server rejected the voice. Set "Voice" in settings to one the model supports. Server said: ${detail}`,
+      status,
+    );
+  }
+  if ((status === 400 || status === 404) && TTS_MODEL_MISSING_RE.test(body)) {
     return new LlmError('model_not_found', `Model "${model}" not found. Choose a TTS model in settings.`, status);
   }
   if (status === 404) {
@@ -69,7 +96,7 @@ export function ttsHttpError(status: number, body: string, model: string, speech
       status,
     );
   }
-  return new LlmError('server', `Server error ${status}: ${body.slice(0, 300)}`, status);
+  return new LlmError('server', `Server error ${status}: ${detail}`, status);
 }
 
 export function notSetUpError(): LlmError {
