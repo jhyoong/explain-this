@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isExplainMessage, isPortRequest, newRequestId } from '../lib/messages';
+import { isExplainMessage, isPortRequest, isReadMessage, isTtsPortRequest, newRequestId } from '../lib/messages';
 
 describe('isPortRequest', () => {
   it('accepts a start request with valid messages', () => {
@@ -54,5 +54,29 @@ describe('newRequestId', () => {
     } finally {
       Object.defineProperty(crypto, 'randomUUID', { value: original, configurable: true });
     }
+  });
+});
+
+describe('isReadMessage', () => {
+  it('accepts a valid read message and rejects one without selectionText', () => {
+    expect(isReadMessage({ type: 'read', requestId: 'r', selectionText: 'x' })).toBe(true);
+    expect(isReadMessage({ type: 'read', requestId: 'r' })).toBe(false);
+    expect(isReadMessage({ type: 'explain', requestId: 'r', selectionText: 'x' })).toBe(false);
+  });
+});
+
+describe('isTtsPortRequest', () => {
+  it('accepts start with text, stop and ping', () => {
+    expect(isTtsPortRequest({ type: 'start', requestId: 'r', text: 'hi' })).toBe(true);
+    expect(isTtsPortRequest({ type: 'stop', requestId: 'r' })).toBe(true);
+    expect(isTtsPortRequest({ type: 'ping' })).toBe(true);
+  });
+
+  it('rejects start with empty or non-string text, unknown types and null', () => {
+    expect(isTtsPortRequest({ type: 'start', requestId: 'r', text: '' })).toBe(false);
+    expect(isTtsPortRequest({ type: 'start', requestId: 'r', text: 1 })).toBe(false);
+    expect(isTtsPortRequest({ type: 'start', requestId: 'r', messages: [{ role: 'user', content: 'x' }] })).toBe(false);
+    expect(isTtsPortRequest({ type: 'fetch', url: 'http://evil' })).toBe(false);
+    expect(isTtsPortRequest(null)).toBe(false);
   });
 });

@@ -1,7 +1,9 @@
 import type { ErrorKind } from './errors';
 
 export const MENU_ID = 'explain-this';
+export const READ_MENU_ID = 'read-this';
 export const PORT_NAME = 'llm';
+export const TTS_PORT_NAME = 'tts';
 export const PANEL_SCRIPT = '/content-scripts/panel.js';
 
 export interface ChatMessage {
@@ -12,6 +14,13 @@ export interface ChatMessage {
 // Background to tab (tabs.sendMessage). The panel replies { ok: true }.
 export interface ExplainMessage {
   type: 'explain';
+  requestId: string;
+  selectionText: string;
+}
+
+// Background to tab, for "Read this". Acknowledged with ExplainAck too.
+export interface ReadMessage {
+  type: 'read';
   requestId: string;
   selectionText: string;
 }
@@ -37,6 +46,18 @@ export type PortResponse =
   | { type: 'done'; requestId: string; finishReason: string | null }
   | { type: 'error'; requestId: string; kind: ErrorKind; message: string; status?: number };
 
+// Port "tts", reader to background.
+export type TtsPortRequest =
+  | { type: 'start'; requestId: string; text: string }
+  | { type: 'stop'; requestId: string }
+  | { type: 'ping' };
+
+// Port "tts", background to reader. Audio data is base64: Chrome sends messages as JSON.
+export type TtsPortResponse =
+  | { type: 'audio'; requestId: string; index: number; data: string; mimeType: string }
+  | { type: 'done'; requestId: string; chunks: number }
+  | { type: 'error'; requestId: string; kind: ErrorKind; message: string; status?: number };
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
@@ -45,6 +66,15 @@ export function isExplainMessage(value: unknown): value is ExplainMessage {
   return (
     isObject(value) &&
     value.type === 'explain' &&
+    typeof value.requestId === 'string' &&
+    typeof value.selectionText === 'string'
+  );
+}
+
+export function isReadMessage(value: unknown): value is ReadMessage {
+  return (
+    isObject(value) &&
+    value.type === 'read' &&
     typeof value.requestId === 'string' &&
     typeof value.selectionText === 'string'
   );
@@ -70,6 +100,20 @@ export function isPortRequest(value: unknown): value is PortRequest {
         value.messages.length > 0 &&
         value.messages.every(isChatMessage)
       );
+    case 'stop':
+      return typeof value.requestId === 'string';
+    case 'ping':
+      return true;
+    default:
+      return false;
+  }
+}
+
+export function isTtsPortRequest(value: unknown): value is TtsPortRequest {
+  if (!isObject(value)) return false;
+  switch (value.type) {
+    case 'start':
+      return typeof value.requestId === 'string' && typeof value.text === 'string' && value.text.length > 0;
     case 'stop':
       return typeof value.requestId === 'string';
     case 'ping':

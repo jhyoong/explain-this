@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { emptyAnswerError, httpError, incompleteError, permissionError, unreachableError } from '../lib/errors';
+import {
+  decodeAudioError,
+  emptyAnswerError,
+  httpError,
+  incompleteError,
+  noAudioError,
+  noTextError,
+  notSetUpError,
+  permissionError,
+  ttsHttpError,
+  unreachableError,
+} from '../lib/errors';
 
 describe('httpError', () => {
   it('maps 401 to auth', () => {
@@ -114,5 +125,64 @@ describe('emptyAnswerError', () => {
       message: 'The model finished without writing an answer.',
       showSettings: false,
     });
+  });
+});
+
+describe('ttsHttpError', () => {
+  const url = 'http://localhost:8080/v1/audio/speech';
+
+  it('maps 401 to auth with the chat message', () => {
+    expect(ttsHttpError(401, '', 'm', url)).toMatchObject({
+      kind: 'auth',
+      message: 'The server rejected the API key. Check it in settings.',
+      status: 401,
+    });
+  });
+
+  it('maps a plain 404 to a missing text-to-speech endpoint', () => {
+    expect(ttsHttpError(404, 'Not Found', 'kokoro', url)).toMatchObject({
+      kind: 'not_found',
+      message:
+        'This server has no text-to-speech endpoint (http://localhost:8080/v1/audio/speech). Check the base URL, or use a server with a TTS model.',
+    });
+  });
+
+  it('maps a 404 that mentions the model to model_not_found', () => {
+    expect(ttsHttpError(404, `{"detail":"Model 'kokoro' not found"}`, 'kokoro', url)).toMatchObject({
+      kind: 'model_not_found',
+      message: 'Model "kokoro" not found. Choose a TTS model in settings.',
+    });
+  });
+
+  it('maps a 400 about length to the chunk size hint', () => {
+    expect(ttsHttpError(400, 'Input text is too long', 'm', url)).toMatchObject({
+      kind: 'context_too_long',
+      message: 'The text is too long for the TTS model. Lower "Max characters per request" in settings.',
+    });
+  });
+
+  it('maps an unsupported format 400 to a server error with the body', () => {
+    expect(ttsHttpError(400, 'Unsupported response_format: aac', 'kokoro', url)).toMatchObject({
+      kind: 'server',
+      message: 'Server error 400: Unsupported response_format: aac',
+    });
+  });
+});
+
+describe('Read this errors', () => {
+  it('has the spec messages', () => {
+    expect(notSetUpError()).toMatchObject({
+      kind: 'not_set_up',
+      message: "Read this isn't set up yet. Open settings to add a text-to-speech endpoint.",
+    });
+    expect(noAudioError()).toMatchObject({
+      kind: 'bad_audio',
+      message: "The server didn't send audio. Check that the model is a TTS model.",
+    });
+    expect(decodeAudioError()).toMatchObject({
+      kind: 'bad_audio',
+      message: "Couldn't play the audio the server sent. Try another audio format in settings.",
+    });
+    expect(noTextError()).toMatchObject({ kind: 'server', message: 'There is no text to read in the selection.' });
   });
 });

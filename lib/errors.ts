@@ -6,7 +6,9 @@ export type ErrorKind =
   | 'context_too_long'
   | 'permission'
   | 'server'
-  | 'aborted';
+  | 'aborted'
+  | 'not_set_up'
+  | 'bad_audio';
 
 /** An error with a kind and a message that can be shown to the user as is. */
 export class LlmError extends Error {
@@ -41,6 +43,49 @@ export function httpError(status: number, body: string, model: string): LlmError
     return new LlmError('not_found', 'Endpoint not found. Check the base URL (it usually ends in /v1).', status);
   }
   return new LlmError('server', `Server error ${status}: ${body.slice(0, 300)}`, status);
+}
+
+const TTS_LENGTH_RE = /too long|length|characters|tokens/i;
+
+/** Like httpError, with wording for text-to-speech requests. */
+export function ttsHttpError(status: number, body: string, model: string, speechUrl: string): LlmError {
+  if (status === 401 || status === 403) {
+    return new LlmError('auth', 'The server rejected the API key. Check it in settings.', status);
+  }
+  if (status === 400 && TTS_LENGTH_RE.test(body)) {
+    return new LlmError(
+      'context_too_long',
+      'The text is too long for the TTS model. Lower "Max characters per request" in settings.',
+      status,
+    );
+  }
+  if ((status === 400 || status === 404) && MODEL_RE.test(body)) {
+    return new LlmError('model_not_found', `Model "${model}" not found. Choose a TTS model in settings.`, status);
+  }
+  if (status === 404) {
+    return new LlmError(
+      'not_found',
+      `This server has no text-to-speech endpoint (${speechUrl}). Check the base URL, or use a server with a TTS model.`,
+      status,
+    );
+  }
+  return new LlmError('server', `Server error ${status}: ${body.slice(0, 300)}`, status);
+}
+
+export function notSetUpError(): LlmError {
+  return new LlmError('not_set_up', "Read this isn't set up yet. Open settings to add a text-to-speech endpoint.");
+}
+
+export function noAudioError(): LlmError {
+  return new LlmError('bad_audio', "The server didn't send audio. Check that the model is a TTS model.");
+}
+
+export function decodeAudioError(): LlmError {
+  return new LlmError('bad_audio', "Couldn't play the audio the server sent. Try another audio format in settings.");
+}
+
+export function noTextError(): LlmError {
+  return new LlmError('server', 'There is no text to read in the selection.');
 }
 
 export function unreachableError(baseUrl: string): LlmError {
