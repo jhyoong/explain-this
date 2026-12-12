@@ -17,6 +17,9 @@ export interface AudioQueueEvents {
   onError: (error: LlmError) => void;
 }
 
+/** Decoded chunks scheduled but not yet played. Decoded audio is large, so the rest waits encoded. */
+const MAX_AHEAD = 2;
+
 /**
  * Plays audio chunks in the order they are pushed, back to back with no gap.
  * Web Audio loads no URL, so a page's media-src policy can't block it.
@@ -24,9 +27,13 @@ export interface AudioQueueEvents {
 export class AudioQueue {
   private readonly ctx: AudioContextLike;
   private readonly events: AudioQueueEvents;
-  private chain: Promise<void> = Promise.resolve();
-  private readonly sources: AudioBufferSourceNode[] = [];
+  /** Encoded chunks waiting to be decoded. */
+  private readonly pending: ArrayBuffer[] = [];
+  /** Sources scheduled and not yet ended. Ended ones are let go, so their audio can be freed. */
+  private readonly playing = new Set<AudioBufferSourceNode>();
+  private decoding = false;
   private nextStart = 0;
+  private scheduled = 0;
   private ended = 0;
   private total: number | null = null;
   private stopped = false;
@@ -36,9 +43,11 @@ export class AudioQueue {
     this.events = events;
   }
 
-  /** Decode one chunk after the one before it, then schedule it. */
+  /** Queue one encoded chunk. It is decoded once fewer than MAX_AHEAD chunks are scheduled. */
   push(data: ArrayBuffer): void {
-    this.chain = this.chain.then(() => this.schedule(data));
+    if (this.stopped) return;
+    this.pending.push(data);
+    void this.pump();
   }
 
   /** No more chunks will come. onDone fires once all `total` chunks ended. */
@@ -50,36 +59,46 @@ export class AudioQueue {
   /** Stop playing now. No events fire after this. */
   stop(): void {
     this.stopped = true;
-    for (const source of this.sources) {
+    this.pending.length = 0;
+    for (const source of this.playing) {
       try {
         source.stop();
       } catch {
         // Not started yet, or the context is closed.
       }
     }
+    this.playing.clear();
   }
 
-  private async schedule(data: ArrayBuffer): Promise<void> {
-    if (this.stopped) return;
+  /** Decode and schedule chunks one at a time, in push order, up to MAX_AHEAD. */
+  private async pump(): Promise<void> {
+    if (this.decoding) return;
+    this.decoding = true;
     try {
-      const buffer = await this.ctx.decodeAudioData(data);
-      if (this.stopped) return;
-      const source = this.ctx.createBufferSource();
-      source.buffer = buffer;
-      source.connect(this.ctx.destination);
-      source.onended = () => {
-        this.ended++;
-        this.checkDone();
-      };
-      const when = Math.max(this.ctx.currentTime, this.nextStart);
-      source.start(when);
-      this.nextStart = when + buffer.duration;
-      this.sources.push(source);
-      if (this.sources.length === 1) this.events.onFirstChunk?.();
+      while (!this.stopped && this.pending.length > 0 && this.playing.size < MAX_AHEAD) {
+        const buffer = await this.ctx.decodeAudioData(this.pending.shift()!);
+        if (this.stopped) return;
+        const source = this.ctx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(this.ctx.destination);
+        source.onended = () => {
+          this.playing.delete(source);
+          this.ended++;
+          this.checkDone();
+          void this.pump();
+        };
+        const when = Math.max(this.ctx.currentTime, this.nextStart);
+        source.start(when);
+        this.nextStart = when + buffer.duration;
+        this.playing.add(source);
+        if (++this.scheduled === 1) this.events.onFirstChunk?.();
+      }
     } catch {
       if (this.stopped) return;
       this.stop();
       this.events.onError(decodeAudioError());
+    } finally {
+      this.decoding = false;
     }
   }
 

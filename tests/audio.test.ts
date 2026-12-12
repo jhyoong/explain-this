@@ -72,6 +72,31 @@ describe('AudioQueue', () => {
     expect(sources.map((s) => s.buffer?.duration)).toEqual([2, 3]);
   });
 
+  it('decodes at most two chunks ahead of playback', async () => {
+    const { ctx, raw, sources } = fakeContext();
+    const q = new AudioQueue(ctx, events());
+    for (let i = 0; i < 4; i++) q.push(chunk(1));
+    await flush();
+    expect(raw.decodeAudioData).toHaveBeenCalledTimes(2);
+    expect(sources).toHaveLength(2);
+    sources[0]!.onended!();
+    await flush();
+    expect(raw.decodeAudioData).toHaveBeenCalledTimes(3);
+    expect(sources).toHaveLength(3);
+  });
+
+  it('lets go of a chunk once it has played', async () => {
+    const { ctx, sources } = fakeContext();
+    const q = new AudioQueue(ctx, events());
+    q.push(chunk(1));
+    q.push(chunk(1));
+    await flush();
+    sources[0]!.onended!();
+    q.stop();
+    expect(sources[0]!.stop).not.toHaveBeenCalled();
+    expect(sources[1]!.stop).toHaveBeenCalled();
+  });
+
   it('calls onFirstChunk once', async () => {
     const { ctx } = fakeContext();
     const e = events();

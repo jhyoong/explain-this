@@ -113,7 +113,8 @@ export function isTtsPortRequest(value: unknown): value is TtsPortRequest {
   if (!isObject(value)) return false;
   switch (value.type) {
     case 'start':
-      return typeof value.requestId === 'string' && typeof value.text === 'string' && value.text.length > 0;
+      // Empty text is allowed, so the background can answer that there is nothing to read.
+      return typeof value.requestId === 'string' && typeof value.text === 'string';
     case 'stop':
       return typeof value.requestId === 'string';
     case 'ping':

@@ -130,7 +130,7 @@ Background to tab, with the same `{ ok: true }` acknowledgement as `explain`:
 
 Port `tts`, page to background:
 
-- `start { requestId, text }` (text must be a non-empty string)
+- `start { requestId, text }` (text must be a string; empty text gets the "no text to read" error)
 - `stop { requestId }`
 - `ping`
 
@@ -147,6 +147,7 @@ Each new message gets a type guard, like the existing ones.
 - Audio plays with the Web Audio API: decode each chunk with `AudioContext.decodeAudioData` and play it with an `AudioBufferSourceNode`.
 - Why not an `<audio>` element with a `blob:` URL: a page's CSP (`media-src`) can block that URL in a content script. Web Audio loads no URL. It also lets chunks be scheduled back to back with no gap.
 - Chunks arrive in order. Decoding is async, so decode them one at a time in arrival order. Each chunk starts at the later of "now" and the end of the previous chunk.
+- Decoded audio is large (about 11 MB per minute), so at most two decoded chunks are scheduled ahead. The rest wait encoded, and played chunks are let go.
 - When `done` has arrived and the last chunk has finished playing, close the `AudioContext`, close the port and remove the icon.
 - If a chunk can't be decoded: stop and show "Couldn't play the audio the server sent. Try another audio format in settings."
 

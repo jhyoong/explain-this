@@ -72,8 +72,11 @@ describe('isTtsPortRequest', () => {
     expect(isTtsPortRequest({ type: 'ping' })).toBe(true);
   });
 
-  it('rejects start with empty or non-string text, unknown types and null', () => {
-    expect(isTtsPortRequest({ type: 'start', requestId: 'r', text: '' })).toBe(false);
+  it('accepts start with empty text, so the background can answer that there is nothing to read', () => {
+    expect(isTtsPortRequest({ type: 'start', requestId: 'r', text: '' })).toBe(true);
+  });
+
+  it('rejects start with non-string text, unknown types and null', () => {
     expect(isTtsPortRequest({ type: 'start', requestId: 'r', text: 1 })).toBe(false);
     expect(isTtsPortRequest({ type: 'start', requestId: 'r', messages: [{ role: 'user', content: 'x' }] })).toBe(false);
     expect(isTtsPortRequest({ type: 'fetch', url: 'http://evil' })).toBe(false);
