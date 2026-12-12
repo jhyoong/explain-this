@@ -8,3 +8,9 @@ node_modules/
 web-ext.config.ts
 *.log
 .DS_Store
+
+# Firefox signing: AMO API credentials, upload record and signed .xpi files.
+# Signed .xpi files are published as GitHub release assets instead.
+.mozilla
+.amo-upload-uuid
+web-ext-artifacts/
