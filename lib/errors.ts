@@ -9,7 +9,8 @@ export type ErrorKind =
   | 'aborted'
   | 'not_set_up'
   | 'bad_audio'
-  | 'bad_voice';
+  | 'bad_voice'
+  | 'tts_server';
 
 /** An error with a kind and a message that can be shown to the user as is. */
 export class LlmError extends Error {
@@ -66,8 +67,35 @@ function serverMessage(body: string): string {
   return body.trim();
 }
 
+const MAX_DETAIL_CHARS = 300;
+
+/** The server message as a sentence: cut to MAX_DETAIL_CHARS, ending in a stop. */
+function asSentence(message: string): string {
+  if (message.length > MAX_DETAIL_CHARS) return `${message.slice(0, MAX_DETAIL_CHARS)}…`;
+  return /[.!?…]$/.test(message) ? message : `${message}.`;
+}
+
+/** The parts of the speech request that are named in error messages. */
+export interface SentSpeech {
+  model: string;
+  voice?: string;
+  response_format: string;
+}
+
+function describeSent(sent: SentSpeech): string {
+  const model = sent.model ? `model "${sent.model}"` : 'model (empty)';
+  const voice = sent.voice ? `voice "${sent.voice}"` : 'no voice (server default)';
+  return `Sent: ${model}, ${voice}, audio format ${sent.response_format}.`;
+}
+
+function formatHint(format: string): string {
+  const other = format === 'wav' ? 'mp3' : 'wav';
+  return `If the server can't make ${format} audio, choose another audio format in settings, for example ${other}.`;
+}
+
 /** Like httpError, with wording for text-to-speech requests. */
-export function ttsHttpError(status: number, body: string, model: string, speechUrl: string): LlmError {
+export function ttsHttpError(status: number, body: string, sent: SentSpeech, speechUrl: string): LlmError {
+  const { model } = sent;
   if (status === 401 || status === 403) {
     return new LlmError('auth', 'The server rejected the API key. Check it in settings.', status);
   }
@@ -78,11 +106,14 @@ export function ttsHttpError(status: number, body: string, model: string, speech
       status,
     );
   }
-  const detail = serverMessage(body).slice(0, 300);
+  const detail = serverMessage(body);
   if ((status === 400 || status === 422) && TTS_VOICE_RE.test(body)) {
+    const rejected = sent.voice
+      ? `The server rejected the voice "${sent.voice}".`
+      : 'The server rejected the voice. No voice is set, so the request left it out.';
     return new LlmError(
       'bad_voice',
-      `The server rejected the voice. Set "Voice" in settings to one the model supports. Server said: ${detail}`,
+      `${rejected} Set "Voice" in settings to one the model supports. Server said: ${detail.slice(0, MAX_DETAIL_CHARS)}`,
       status,
     );
   }
@@ -96,7 +127,8 @@ export function ttsHttpError(status: number, body: string, model: string, speech
       status,
     );
   }
-  return new LlmError('server', `Server error ${status}: ${detail}`, status);
+  const said = detail ? `Server error ${status}: ${asSentence(detail)}` : `Server error ${status}.`;
+  return new LlmError('tts_server', `${said} ${describeSent(sent)} ${formatHint(sent.response_format)}`, status);
 }
 
 export function notSetUpError(): LlmError {

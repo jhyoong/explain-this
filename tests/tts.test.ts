@@ -86,6 +86,13 @@ describe('fetchSpeech', () => {
     expect((err as Error).message).toContain('http://localhost:8000/v1/audio/speech');
   });
 
+  it('names what was sent in a server error', async () => {
+    stubFetch(new Response('boom', { status: 500 }));
+    const err = await fetchSpeech(endpoint, body).catch((e: unknown) => e);
+    expect(err).toMatchObject({ kind: 'tts_server', status: 500 });
+    expect((err as Error).message).toContain('Sent: model "kokoro", no voice (server default), audio format mp3.');
+  });
+
   it('reports a network failure as unreachable', async () => {
     stubFetch(new TypeError('Failed to fetch'));
     await expect(fetchSpeech(endpoint, body)).rejects.toMatchObject({ kind: 'unreachable' });

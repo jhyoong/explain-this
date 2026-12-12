@@ -97,7 +97,7 @@ Read this has its own endpoint, in the **Read this** section of the settings.
 1. If your Explain server also serves a TTS model, click **Copy from Explain endpoint**. This copies the base URL and API key. Otherwise, type the base URL and API key of your TTS server.
 2. Choose a TTS model. Click **Refresh** to load the server's model list, then pick one from the list below the field, or type the name.
 3. Set the voice, speed, audio format and instructions. Voice names depend on the model. Some servers need a voice; if the server rejects it, Read this shows the server's message, which often lists the voices it supports.
-4. Click **Play test sound** to hear the settings, then **Save**.
+4. Click **Play test sound** to hear the settings, then **Save**. The test uses the values on the page, saved or not. If it fails, the message shows what was sent (model, voice, audio format); try another audio format, for example `wav`, and click it again.
 
 Read this calls `POST {base URL}/audio/speech`, the OpenAI-compatible speech endpoint.
 

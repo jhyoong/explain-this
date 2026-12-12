@@ -161,7 +161,10 @@
     <button type="button" onclick={testConnection}>Test connection</button>
     <button type="button" onclick={playTestSound} disabled={soundStatus.state === 'running'}>Play test sound</button>
   </div>
-  <p class="hint">Uses the values on this page, even before you save.</p>
+  <p class="hint">
+    Uses the values on this page, including the voice and audio format below, even before you save. If the test
+    sound fails, try another audio format.
+  </p>
   {#if testStatus.text}<p class={testStatus.state}>{testStatus.text}</p>{/if}
   {#if soundStatus.text}<p class={soundStatus.state}>{soundStatus.text}</p>{/if}
 

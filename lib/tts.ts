@@ -41,7 +41,7 @@ export async function fetchSpeech(endpoint: Endpoint, body: SpeechBody, signal?:
     url,
     { method: 'POST', signal, body: JSON.stringify(body) },
     body.model,
-    (status, text, model) => ttsHttpError(status, text, model, url),
+    (status, text) => ttsHttpError(status, text, body, url),
   );
   const mimeType = res.headers.get('content-type') ?? '';
   if (mimeType.includes('json')) throw noAudioError();
